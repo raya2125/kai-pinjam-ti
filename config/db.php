@@ -1,11 +1,17 @@
 <?php
 date_default_timezone_set('Asia/Jakarta');
 
-define('DB_HOST', getenv('MYSQLHOST') ?: (getenv('DB_HOST') ?: '127.0.0.1'));
-define('DB_PORT', getenv('MYSQLPORT') ?: (getenv('DB_PORT') ?: '3306'));
-define('DB_NAME', getenv('MYSQLDATABASE') ?: (getenv('DB_NAME') ?: 'kai_pinjam_ti'));
-define('DB_USER', getenv('MYSQLUSER') ?: (getenv('DB_USER') ?: 'root'));
-define('DB_PASS', getenv('MYSQLPASSWORD') !== false ? getenv('MYSQLPASSWORD') : (getenv('DB_PASS') !== false ? getenv('DB_PASS') : ''));
+$envHost = getenv('MYSQLHOST');
+$envPort = getenv('MYSQLPORT');
+$envName = getenv('MYSQLDATABASE');
+$envUser = getenv('MYSQLUSER');
+$envPass = getenv('MYSQLPASSWORD');
+
+define('DB_HOST', ($envHost !== false && $envHost !== '') ? $envHost : ((getenv('DB_HOST') !== false && getenv('DB_HOST') !== '') ? (string)getenv('DB_HOST') : '127.0.0.1'));
+define('DB_PORT', ($envPort !== false && $envPort !== '') ? $envPort : ((getenv('DB_PORT') !== false && getenv('DB_PORT') !== '') ? (string)getenv('DB_PORT') : '3306'));
+define('DB_NAME', ($envName !== false && $envName !== '') ? $envName : ((getenv('DB_NAME') !== false && getenv('DB_NAME') !== '') ? (string)getenv('DB_NAME') : 'kai_pinjam_ti'));
+define('DB_USER', ($envUser !== false && $envUser !== '') ? $envUser : ((getenv('DB_USER') !== false && getenv('DB_USER') !== '') ? (string)getenv('DB_USER') : 'root'));
+define('DB_PASS', $envPass !== false ? $envPass : (getenv('DB_PASS') !== false ? (string)getenv('DB_PASS') : ''));
 
 function ensure_schema(PDO $pdo): void
 {
@@ -16,7 +22,7 @@ function ensure_schema(PDO $pdo): void
     $checked = true;
 
     $exists = $pdo->query("SHOW TABLES LIKE 'loans'")->fetchColumn();
-    if ($exists) {
+    if ($exists !== false) {
         return;
     }
 
@@ -30,12 +36,19 @@ function ensure_schema(PDO $pdo): void
         return;
     }
 
-    $sql = preg_replace('/^\s*CREATE\s+DATABASE\b[^;]*;/mi', '', $sql);
-    $sql = preg_replace('/^\s*USE\s+`?[^`;]+`?\s*;/mi', '', $sql);
+    $sql = preg_replace('/^\s*CREATE\s+DATABASE\b[^;]*;/mi', '', $sql) ?? $sql;
+    $sql = preg_replace('/^\s*USE\s+`?[^`;]+`?\s*;/mi', '', $sql) ?? $sql;
+    $sql = trim($sql);
+    if ($sql === '') {
+        return;
+    }
 
     $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
-    $pdo->exec($sql);
-    $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+    try {
+        $pdo->exec($sql);
+    } finally {
+        $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+    }
 }
 
 function db(): PDO

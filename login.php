@@ -2,6 +2,35 @@
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/icons.php';
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['switch'])) {
+    $cur = current_user();
+    if (!$cur) {
+        redirect('login.php');
+    }
+    $allowedPages = ['dashboard.php', 'katalog.php', 'ajukan.php', 'peminjaman.php'];
+    $reqReturn = trim((string)($_POST['return_to'] ?? 'dashboard.php'));
+    $returnTo = in_array($reqReturn, $allowedPages, true) ? $reqReturn : 'dashboard.php';
+
+    if (!check_csrf()) {
+        flash('error', 'Token keamanan tidak valid');
+        redirect($returnTo);
+    }
+
+    $reqRole = trim((string)($_POST['target_role'] ?? ''));
+    $targetRole = in_array($reqRole, ['pegawai', 'admin'], true)
+        ? $reqRole
+        : ($cur['role'] === 'admin' ? 'pegawai' : 'admin');
+
+    $switched = switch_demo_role($targetRole);
+    if ($switched) {
+        $roleText = $switched['role'] === 'admin' ? 'Admin TI' : 'Pegawai';
+        flash('success', 'Peran aktif berganti ke ' . $roleText . ' (' . $switched['name'] . ')');
+    } else {
+        flash('error', 'Akun peran tujuan tidak ditemukan');
+    }
+    redirect($returnTo);
+}
+
 if (current_user()) {
     redirect('dashboard.php');
 }
@@ -17,8 +46,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $st = db()->prepare('SELECT * FROM users WHERE email = ? LIMIT 1');
         $st->execute([$emailVal]);
         $u = $st->fetch();
-        if ($u && verify_pw($pw, $u['password_hash'])) {
-            if (strpos($u['password_hash'], 'sha256:') === 0) {
+        if (is_array($u) && verify_pw($pw, (string)$u['password_hash'])) {
+            if (strpos((string)$u['password_hash'], 'sha256:') === 0) {
                 db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
                     ->execute([password_hash($pw, PASSWORD_DEFAULT), $u['id']]);
             }
@@ -26,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['uid'] = (int)$u['id'];
             redirect('dashboard.php');
         }
-        $error = 'Email atau kata sandi tidak sesuai.';
+        $error = 'Email atau kata sandi tidak sesuai';
     }
 }
 
@@ -34,7 +63,7 @@ $jenisCount = 8;
 $unitCount = 26;
 try {
     $stat = db()->query('SELECT COUNT(*) AS jenis, COALESCE(SUM(total_stock), 0) AS total FROM devices')->fetch();
-    if ($stat) {
+    if (is_array($stat)) {
         $jenisCount = (int)$stat['jenis'];
         $unitCount = (int)$stat['total'];
     }
@@ -50,7 +79,7 @@ try {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=6">
+  <link rel="stylesheet" href="assets/css/style.css?v=7">
 </head>
 <body class="login-page">
   <section class="login-scene">
@@ -66,7 +95,7 @@ try {
 
     <div class="login-scene-copy">
       <h1>Peminjaman perangkat TI Divre III Palembang</h1>
-      <p>Pencatatan stok, persetujuan pinjam, dan bukti serah terima perangkat kerja di lingkungan PT Kereta Api Indonesia Divre III Palembang.</p>
+      <p>Kelola stok perangkat kerja serta proses peminjaman di lingkungan PT Kereta Api Indonesia Divre III Palembang.</p>
 
       <div class="login-facts">
         <div>
@@ -95,7 +124,7 @@ try {
       <h2>Masuk</h2>
       <p class="sub">Gunakan akun dinas PT KAI Divre III Palembang</p>
 
-      <?php if ($error): ?>
+      <?php if ($error !== ''): ?>
         <div class="alert alert-error" role="alert">
           <span><?= e($error) ?></span>
         </div>
@@ -107,7 +136,7 @@ try {
           <label for="email">Email dinas</label>
           <div class="input-icon-group">
             <span class="lead-ico"><?= ui_icon('mail', 'ico') ?></span>
-            <input type="email" id="email" name="email" value="<?= e($emailVal) ?>" class="form-control" placeholder="nama@kai.id" required>
+            <input type="email" id="email" name="email" value="<?= e($emailVal) ?>" class="form-control" placeholder="nama@kai.id" autocomplete="username" required>
           </div>
         </div>
 
@@ -115,8 +144,8 @@ try {
           <label for="password">Kata sandi</label>
           <div class="input-icon-group">
             <span class="lead-ico"><?= ui_icon('lock', 'ico') ?></span>
-            <input type="password" id="password" name="password" class="form-control" placeholder="Kata sandi" required>
-            <button type="button" class="eye-btn" id="pwEyeBtn" aria-label="Tampilkan kata sandi">
+            <input type="password" id="password" name="password" class="form-control" placeholder="Kata sandi" autocomplete="current-password" required>
+            <button type="button" class="eye-btn" id="pwEyeBtn" aria-label="Tampilkan kata sandi" aria-pressed="false">
               <?= ui_icon('eye', 'ico') ?>
             </button>
           </div>
@@ -148,13 +177,19 @@ try {
     </div>
   </main>
 
-  <script src="assets/js/live-bg.js?v=6"></script>
-  <script src="assets/js/app.js?v=6"></script>
+  <script src="assets/js/live-bg.js?v=7"></script>
+  <script src="assets/js/app.js?v=7"></script>
   <script>
     const pw = document.getElementById('password');
-    document.getElementById('pwEyeBtn').addEventListener('click', () => {
-      pw.type = pw.type === 'password' ? 'text' : 'password';
-    });
+    const pwEyeBtn = document.getElementById('pwEyeBtn');
+    if (pw && pwEyeBtn) {
+      pwEyeBtn.addEventListener('click', () => {
+        const show = pw.type === 'password';
+        pw.type = show ? 'text' : 'password';
+        pwEyeBtn.setAttribute('aria-pressed', show ? 'true' : 'false');
+        pwEyeBtn.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+      });
+    }
     function quickDemo(e, p) {
       document.getElementById('email').value = e;
       document.getElementById('password').value = p;

@@ -9,7 +9,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         : 'peminjaman.php';
 
     if (!check_csrf()) {
-        flash('error', 'Token keamanan tidak valid.');
+        flash('error', 'Token keamanan tidak valid');
         redirect($returnTo);
     }
     $id = (int)($_POST['id'] ?? 0);
@@ -23,30 +23,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($loan) {
         if ($act === 'cancel' && $loan['status'] === 'menunggu' && ((int)$loan['user_id'] === (int)$u['id'] || $u['role'] === 'admin')) {
             $pdo->prepare('DELETE FROM loans WHERE id = ?')->execute([$id]);
-            flash('success', "Pengajuan {$loan['loan_code']} dibatalkan.");
+            flash('success', "Pengajuan {$loan['loan_code']} dibatalkan");
         } elseif ($u['role'] === 'admin') {
             if ($act === 'approve' && $loan['status'] === 'menunggu') {
                 $dst = $pdo->prepare('SELECT available_stock FROM devices WHERE id = ?');
                 $dst->execute([$loan['device_id']]);
                 $avail = (int)$dst->fetchColumn();
                 if ($avail < (int)$loan['qty']) {
-                    flash('error', 'Stok tersedia tidak cukup untuk menyetujui peminjaman ini.');
+                    flash('error', 'Stok tersedia tidak cukup untuk menyetujui peminjaman ini');
                 } else {
                     $pdo->beginTransaction();
-                    $pdo->prepare('UPDATE devices SET available_stock = available_stock - ? WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
-                    $pdo->prepare("UPDATE loans SET status = 'disetujui', admin_note = ? WHERE id = ?")->execute([$note ?: 'Disetujui dan diserahkan oleh Admin TI.', $id]);
-                    $pdo->commit();
-                    flash('success', "Peminjaman {$loan['loan_code']} disetujui dan stok diperbarui.");
+                    try {
+                        $pdo->prepare('UPDATE devices SET available_stock = available_stock - ? WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
+                        $pdo->prepare("UPDATE loans SET status = 'disetujui', admin_note = ? WHERE id = ?")->execute([$note !== '' ? $note : 'Disetujui dan diserahkan oleh Admin TI', $id]);
+                        $pdo->commit();
+                        flash('success', "Peminjaman {$loan['loan_code']} disetujui dan stok diperbarui");
+                    } catch (Throwable $ex) {
+                        $pdo->rollBack();
+                        flash('error', 'Gagal memproses persetujuan peminjaman');
+                    }
                 }
             } elseif ($act === 'reject' && $loan['status'] === 'menunggu') {
-                $pdo->prepare("UPDATE loans SET status = 'ditolak', admin_note = ? WHERE id = ?")->execute([$note ?: 'Pengajuan tidak disetujui Admin TI.', $id]);
-                flash('success', "Peminjaman {$loan['loan_code']} ditolak.");
+                $pdo->prepare("UPDATE loans SET status = 'ditolak', admin_note = ? WHERE id = ?")->execute([$note !== '' ? $note : 'Pengajuan tidak disetujui Admin TI', $id]);
+                flash('success', "Peminjaman {$loan['loan_code']} ditolak");
             } elseif ($act === 'return' && $loan['status'] === 'disetujui') {
                 $pdo->beginTransaction();
-                $pdo->prepare('UPDATE devices SET available_stock = LEAST(total_stock, available_stock + ?) WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
-                $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note ?: 'Dikembalikan lengkap dalam kondisi baik.', $id]);
-                $pdo->commit();
-                flash('success', "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan.");
+                try {
+                    $pdo->prepare('UPDATE devices SET available_stock = LEAST(total_stock, available_stock + ?) WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
+                    $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $id]);
+                    $pdo->commit();
+                    flash('success', "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan");
+                } catch (Throwable $ex) {
+                    $pdo->rollBack();
+                    flash('error', 'Gagal mencatat pengembalian perangkat');
+                }
             }
         }
     }
@@ -105,13 +115,34 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $rows = $stmt->fetchAll();
 
+$todayDate = DateTimeImmutable::createFromFormat('!Y-m-d', date('Y-m-d'));
+$calcDueDiff = static function (array $loan) use ($todayDate): ?int {
+    if (($loan['status'] ?? '') !== 'disetujui' || empty($loan['due_date']) || $todayDate === false) {
+        return null;
+    }
+    $due = DateTimeImmutable::createFromFormat('!Y-m-d', substr((string)$loan['due_date'], 0, 10));
+    if ($due === false) {
+        return null;
+    }
+    $diff = $todayDate->diff($due);
+    return $diff->invert ? -(int)$diff->days : (int)$diff->days;
+};
+
+$exportParams = ['status' => $tab];
+if ($q !== '') {
+    $exportParams['q'] = $q;
+}
+$exportHref = 'export_csv.php?' . http_build_query($exportParams);
+$colCount = $u['role'] === 'admin' ? 8 : 7;
+
 render_head('Data peminjaman', 'peminjaman', $q);
 render_page_head(
     'Data peminjaman',
     $u['role'] === 'admin'
-        ? 'Persetujuan pengajuan, pencatatan pengembalian unit, dan cetak berita acara'
-        : 'Status pengajuan peminjaman Anda beserta berita acara serah terima',
+        ? 'Persetujuan pengajuan dan pencatatan pengembalian unit TI Divre III'
+        : 'Pantau status pengajuan dan unduh berita acara peminjaman Anda',
     (int)($cnts['semua'] ?? 0) . ' transaksi',
+    '<a href="' . e($exportHref) . '" class="btn-secondary">' . ui_icon('download', 'ico') . '<span>Unduh CSV</span></a>' .
     '<a href="ajukan.php" class="btn-primary">' . ui_icon('plus', 'ico') . '<span>Ajukan pinjam</span></a>'
 );
 ?>
@@ -161,12 +192,23 @@ render_page_head(
       </thead>
       <tbody>
         <?php if (!$rows): ?>
-          <tr><td colspan="8" class="empty-state">Tidak ada data peminjaman pada kategori ini.</td></tr>
+          <tr><td colspan="<?= $colCount ?>" class="empty-state">Tidak ada data peminjaman pada kategori ini</td></tr>
         <?php else: ?>
           <?php foreach ($rows as $r):
               [$lbl, $cls] = loan_badge($r);
               $ov = is_overdue($r);
-              $hay = $r['loan_code'] . ' ' . $r['device_name'] . ' ' . $r['device_code'] . ' ' . $r['borrower'] . ' ' . $r['purpose'];
+              $ovDays = overdue_days($r);
+              $dueDiff = $calcDueDiff($r);
+              $hay = $r['loan_code'] . ' ' . $r['device_name'] . ' ' . $r['device_code'] . ' ' . $r['category'] . ' ' . $r['borrower'] . ' ' . $r['unit_kerja'] . ' ' . $r['purpose'];
+              $retPayload = htmlspecialchars(json_encode([
+                  'id' => (int)$r['id'],
+                  'loan_code' => $r['loan_code'],
+                  'device_name' => $r['device_name'],
+                  'device_code' => $r['device_code'],
+                  'borrower' => $r['borrower'],
+                  'qty' => (int)$r['qty'],
+                  'return_to' => 'peminjaman.php',
+              ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
           ?>
             <tr class="<?= $ov ? 'row-overdue' : '' ?>" data-loan-row data-search="<?= e($hay) ?>">
               <td class="mono nowrap"><?= e($r['loan_code']) ?></td>
@@ -186,9 +228,17 @@ render_page_head(
               <?php endif; ?>
               <td class="mono num-col"><?= (int)$r['qty'] ?></td>
               <td class="mono nowrap"><?= e(fmt_date($r['borrow_date'])) ?></td>
-              <td class="mono nowrap" style="<?= $ov ? 'color:#f38b8e;' : '' ?>">
-                <?= e(fmt_date($r['return_date'] ?: $r['due_date'])) ?>
-                <?php if (!$r['return_date']): ?><div class="cell-sub">Batas</div><?php endif; ?>
+              <td class="mono nowrap">
+                <span style="<?= $ov ? 'color:#f38b8e;' : '' ?>"><?= e(fmt_date($r['return_date'] ?: $r['due_date'])) ?></span>
+                <?php if ($ov && $ovDays > 0): ?>
+                  <div class="due-note-err mono">Terlambat <?= $ovDays ?> hari</div>
+                <?php elseif ($r['status'] === 'disetujui' && $dueDiff === 0): ?>
+                  <div class="due-note-warn mono">Jatuh tempo hari ini</div>
+                <?php elseif ($r['status'] === 'disetujui' && $dueDiff === 1): ?>
+                  <div class="due-note-warn mono">Besok</div>
+                <?php elseif (!$r['return_date']): ?>
+                  <div class="cell-sub">Batas kembali</div>
+                <?php endif; ?>
               </td>
               <td><span class="badge <?= $cls ?>"><span class="badge-dot"></span><?= e($lbl) ?></span></td>
               <td>
@@ -204,11 +254,7 @@ render_page_head(
                       <button name="action" value="reject" class="btn-danger btn-sm">Tolak</button>
                     </form>
                   <?php elseif ($u['role'] === 'admin' && $r['status'] === 'disetujui'): ?>
-                    <form method="post" action="peminjaman.php" style="display:inline-flex;">
-                      <?= csrf_field() ?>
-                      <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
-                      <button name="action" value="return" class="btn-primary btn-sm">Kembali</button>
-                    </form>
+                    <button type="button" class="btn-primary btn-sm" onclick='openReturnModal(<?= $retPayload ?>)'>Kembali</button>
                   <?php elseif ($u['role'] !== 'admin' && $r['status'] === 'menunggu'): ?>
                     <form method="post" action="peminjaman.php" style="display:inline-flex;" onsubmit="return confirm('Batalkan pengajuan <?= e($r['loan_code']) ?>?');">
                       <?= csrf_field() ?>
@@ -220,9 +266,53 @@ render_page_head(
               </td>
             </tr>
           <?php endforeach; ?>
+          <tr id="loanNoMatch" hidden>
+            <td colspan="<?= $colCount ?>" class="empty-state">Tidak ada transaksi yang cocok dengan kata kunci pencarian</td>
+          </tr>
         <?php endif; ?>
       </tbody>
     </table>
   </div>
 </section>
+
+<?php if ($u['role'] === 'admin'): ?>
+<div class="modal-backdrop" id="returnModal" aria-hidden="true">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="returnModalTitle">
+    <div class="modal-head">
+      <h3 id="returnModalTitle">Konfirmasi pengembalian</h3>
+      <button type="button" class="modal-close" onclick="closeModal('returnModal')" aria-label="Tutup">&times;</button>
+    </div>
+    <form method="post" action="peminjaman.php">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="return">
+      <input type="hidden" name="id" id="retLoanId" value="">
+      <input type="hidden" name="return_to" id="retReturnTo" value="peminjaman.php">
+
+      <div class="quick-device-pill">
+        <div>
+          <div id="retDeviceName" class="cell-main"></div>
+          <div id="retLoanMeta" class="cell-sub mono"></div>
+        </div>
+        <span id="retLoanCode" class="badge badge-info mono"></span>
+      </div>
+
+      <div class="form-group">
+        <label for="retNote">Kondisi saat dikembalikan</label>
+        <input type="text" id="retNote" name="admin_note" class="form-control" value="Lengkap, kondisi baik" placeholder="Catat kondisi perangkat atau pilih di bawah">
+        <div class="preset-row" data-purpose-group data-target="#retNote">
+          <button type="button" class="preset-chip active" data-purpose-val="Lengkap, kondisi baik">Lengkap, kondisi baik</button>
+          <button type="button" class="preset-chip" data-purpose-val="Charger/kabel perlu dicek">Charger/kabel perlu dicek</button>
+          <button type="button" class="preset-chip" data-purpose-val="Ada goresan ringan">Ada goresan ringan</button>
+        </div>
+      </div>
+
+      <div class="form-foot">
+        <button type="button" class="btn-secondary" onclick="closeModal('returnModal')">Batal</button>
+        <button type="submit" class="btn-primary">Konfirmasi kembali</button>
+      </div>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
+
 <?php render_foot();

@@ -67,6 +67,30 @@ function ui_icon(string $name, string $cls = 'ico'): string
             return "<svg {$a}><path d=\"M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6\"/></svg>";
         case 'menu':
             return "<svg {$a}><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg>";
+        case 'edit':
+            return "<svg {$a}><path d=\"M12 20h9\"/><path d=\"M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z\"/></svg>";
+        case 'download':
+            return "<svg {$a}><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5M12 15V3\"/></svg>";
+        case 'command':
+            return "<svg {$a}><path d=\"M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3Z\"/></svg>";
+        case 'swap':
+            return "<svg {$a}><path d=\"m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16\"/></svg>";
+        case 'check':
+            return "<svg {$a}><path d=\"M20 6 9 17l-5-5\"/></svg>";
+        case 'x':
+            return "<svg {$a}><path d=\"M18 6 6 18M6 6l12 12\"/></svg>";
+        case 'info':
+            return "<svg {$a}><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 16v-4M12 8h.01\"/></svg>";
+        case 'clock':
+            return "<svg {$a}><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/></svg>";
+        case 'calendar':
+            return "<svg {$a}><rect x=\"3\" y=\"4\" width=\"18\" height=\"17\" rx=\"2\"/><path d=\"M16 2v4M8 2v4M3 10h18\"/></svg>";
+        case 'filter':
+            return "<svg {$a}><path d=\"M3 5h18l-7 8v5l-4 2v-7L3 5Z\"/></svg>";
+        case 'printer':
+            return "<svg {$a}><path d=\"M6 9V3h12v6\"/><path d=\"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"/><rect x=\"6\" y=\"14\" width=\"12\" height=\"7\" rx=\"1\"/></svg>";
+        case 'alert':
+            return "<svg {$a}><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 8v4M12 16h.01\"/></svg>";
         default:
             return "<svg {$a}><circle cx=\"12\" cy=\"12\" r=\"9\"/></svg>";
     }

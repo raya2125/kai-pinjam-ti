@@ -1,5 +1,19 @@
 <?php
 if (session_status() === PHP_SESSION_NONE) {
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443)
+        || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
+
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path' => '/',
+        'domain' => '',
+        'secure' => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
     session_start();
 }
 
@@ -18,7 +32,7 @@ function redirect(string $path): void
 
 function csrf_token(): string
 {
-    if (empty($_SESSION['csrf'])) {
+    if (empty($_SESSION['csrf']) || !is_string($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(24));
     }
     return $_SESSION['csrf'];
@@ -32,17 +46,23 @@ function csrf_field(): string
 function check_csrf(): bool
 {
     $tok = $_POST['csrf'] ?? '';
-    return is_string($tok) && isset($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $tok);
+    return is_string($tok)
+        && $tok !== ''
+        && isset($_SESSION['csrf'])
+        && is_string($_SESSION['csrf'])
+        && hash_equals($_SESSION['csrf'], $tok);
 }
 
 function flash(string $type, string $msg): void
 {
-    $_SESSION['flash'] = ['type' => $type, 'msg' => $msg];
+    $allowed = ['success', 'error', 'info'];
+    $safeType = in_array($type, $allowed, true) ? $type : 'info';
+    $_SESSION['flash'] = ['type' => $safeType, 'msg' => $msg];
 }
 
 function get_flash(): ?array
 {
-    if (!empty($_SESSION['flash'])) {
+    if (!empty($_SESSION['flash']) && is_array($_SESSION['flash'])) {
         $f = $_SESSION['flash'];
         unset($_SESSION['flash']);
         return $f;
@@ -67,14 +87,40 @@ function current_user(): ?array
     if (empty($_SESSION['uid'])) {
         return null;
     }
-    static $cached = false;
-    if ($cached !== false) {
+    $uid = (int)$_SESSION['uid'];
+    if ($uid <= 0) {
+        return null;
+    }
+
+    static $cachedUid = null;
+    static $cached = null;
+    if ($cachedUid === $uid) {
         return $cached;
     }
+
     $st = db()->prepare('SELECT id, nip, name, email, role, unit_kerja FROM users WHERE id = ? LIMIT 1');
-    $st->execute([(int)$_SESSION['uid']]);
-    $cached = $st->fetch() ?: null;
+    $st->execute([$uid]);
+    $row = $st->fetch();
+    $cached = is_array($row) ? $row : null;
+    $cachedUid = $uid;
     return $cached;
+}
+
+function switch_demo_role(string $targetRole): ?array
+{
+    if (!in_array($targetRole, ['pegawai', 'admin'], true)) {
+        return null;
+    }
+    $preferredEmail = $targetRole === 'admin' ? 'admin@kai.id' : 'pegawai@kai.id';
+    $st = db()->prepare('SELECT id, nip, name, email, role, unit_kerja FROM users WHERE role = ? ORDER BY (email = ?) DESC, id ASC LIMIT 1');
+    $st->execute([$targetRole, $preferredEmail]);
+    $target = $st->fetch();
+    if (!is_array($target)) {
+        return null;
+    }
+    session_regenerate_id(true);
+    $_SESSION['uid'] = (int)$target['id'];
+    return $target;
 }
 
 function require_login(): array
@@ -90,7 +136,7 @@ function require_admin(): array
 {
     $u = require_login();
     if ($u['role'] !== 'admin') {
-        flash('error', 'Akses hanya untuk Admin TI.');
+        flash('error', 'Akses hanya untuk Admin TI');
         redirect('dashboard.php');
     }
     return $u;
@@ -98,20 +144,38 @@ function require_admin(): array
 
 function fmt_date(?string $d): string
 {
-    if (!$d) {
+    if ($d === null || trim($d) === '') {
         return '-';
     }
     $ts = strtotime($d);
-    if (!$ts) {
+    if ($ts === false) {
         return $d;
     }
     $bln = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    return date('d', $ts) . ' ' . $bln[(int)date('n', $ts)] . ' ' . date('Y', $ts);
+    $m = (int)date('n', $ts);
+    return date('d', $ts) . ' ' . ($bln[$m] ?? '') . ' ' . date('Y', $ts);
+}
+
+function overdue_days(array $loan): int
+{
+    if (($loan['status'] ?? '') !== 'disetujui') {
+        return 0;
+    }
+    $dueRaw = trim((string)($loan['due_date'] ?? ''));
+    if ($dueRaw === '') {
+        return 0;
+    }
+    $due = DateTimeImmutable::createFromFormat('!Y-m-d', substr($dueRaw, 0, 10));
+    $today = DateTimeImmutable::createFromFormat('!Y-m-d', date('Y-m-d'));
+    if ($due === false || $today === false || $today <= $due) {
+        return 0;
+    }
+    return (int)$due->diff($today)->days;
 }
 
 function is_overdue(array $loan): bool
 {
-    return $loan['status'] === 'disetujui' && strtotime($loan['due_date']) < strtotime(date('Y-m-d'));
+    return overdue_days($loan) > 0;
 }
 
 function loan_badge(array $loan): array
@@ -119,11 +183,12 @@ function loan_badge(array $loan): array
     if (is_overdue($loan)) {
         return ['Terlambat', 'badge-err'];
     }
-    switch ($loan['status']) {
+    $status = (string)($loan['status'] ?? '');
+    switch ($status) {
         case 'menunggu': return ['Menunggu', 'badge-warn'];
         case 'disetujui': return ['Dipinjam', 'badge-info'];
         case 'dikembalikan': return ['Dikembalikan', 'badge-ok'];
         case 'ditolak': return ['Ditolak', 'badge-err'];
-        default: return [ucfirst($loan['status']), 'badge-muted'];
+        default: return [ucfirst($status), 'badge-muted'];
     }
 }

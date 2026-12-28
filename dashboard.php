@@ -26,6 +26,15 @@ if ($u['role'] === 'admin') {
             SUM(status = 'dikembalikan') AS dikembalikan
         FROM loans
     ")->fetch();
+    $upcomingDue = $pdo->query("
+        SELECT l.id, l.loan_code, l.due_date, l.status, l.qty, u.name AS borrower, d.name AS device_name
+        FROM loans l
+        JOIN users u ON u.id = l.user_id
+        JOIN devices d ON d.id = l.device_id
+        WHERE l.status = 'disetujui'
+        ORDER BY l.due_date ASC, l.id ASC
+        LIMIT 3
+    ")->fetchAll();
     $recent = $pdo->query('
         SELECT l.*, u.name AS borrower, u.unit_kerja, d.name AS device_name, d.code AS device_code, d.category
         FROM loans l
@@ -47,6 +56,18 @@ if ($u['role'] === 'admin') {
     ");
     $st->execute([$u['id']]);
     $loanStats = $st->fetch();
+
+    $dueStmt = $pdo->prepare("
+        SELECT l.id, l.loan_code, l.due_date, l.status, l.qty, u.name AS borrower, d.name AS device_name
+        FROM loans l
+        JOIN users u ON u.id = l.user_id
+        JOIN devices d ON d.id = l.device_id
+        WHERE l.user_id = ? AND l.status = 'disetujui'
+        ORDER BY l.due_date ASC, l.id ASC
+        LIMIT 3
+    ");
+    $dueStmt->execute([$u['id']]);
+    $upcomingDue = $dueStmt->fetchAll();
 
     $r = $pdo->prepare('
         SELECT l.*, u.name AS borrower, u.unit_kerja, d.name AS device_name, d.code AS device_code, d.category
@@ -76,6 +97,23 @@ $pctMenunggu = $lSemua > 0 ? round(($lMenunggu / $lSemua) * 100, 1) : 0;
 $pctKembali = $lSemua > 0 ? round(($lKembali / $lSemua) * 100, 1) : 0;
 $pctTelat = $lSemua > 0 ? round(($lTerlambat / $lSemua) * 100, 1) : 0;
 
+$todayDate = DateTimeImmutable::createFromFormat('!Y-m-d', date('Y-m-d'));
+$calcDueDiff = static function (array $loan) use ($todayDate): ?int {
+    if (($loan['status'] ?? '') !== 'disetujui' || empty($loan['due_date']) || $todayDate === false) {
+        return null;
+    }
+    $due = DateTimeImmutable::createFromFormat('!Y-m-d', substr((string)$loan['due_date'], 0, 10));
+    if ($due === false) {
+        return null;
+    }
+    $diff = $todayDate->diff($due);
+    return $diff->invert ? -(int)$diff->days : (int)$diff->days;
+};
+
+$colCount = $u['role'] === 'admin' ? 8 : 7;
+$showActionStrip = ($u['role'] === 'admin' && ($lMenunggu > 0 || $lTerlambat > 0))
+    || ($u['role'] !== 'admin' && $lTerlambat > 0);
+
 render_head('Ikhtisar', 'dashboard');
 render_page_head(
     'Ikhtisar peminjaman',
@@ -86,7 +124,7 @@ render_page_head(
 );
 ?>
 
-<?php if ($u['role'] === 'admin' && ($lMenunggu > 0 || $lTerlambat > 0)): ?>
+<?php if ($showActionStrip): ?>
   <div class="quick-bar">
     <div class="quick-bar-copy">
       <span class="signal-dot" aria-hidden="true"></span>
@@ -95,7 +133,7 @@ render_page_head(
         <span class="quick-bar-sub">
           <?php
             $parts = [];
-            if ($lMenunggu > 0) $parts[] = "{$lMenunggu} pengajuan menunggu persetujuan";
+            if ($u['role'] === 'admin' && $lMenunggu > 0) $parts[] = "{$lMenunggu} pengajuan menunggu persetujuan";
             if ($lTerlambat > 0) $parts[] = "{$lTerlambat} unit melewati batas kembali";
             echo e(implode(' dan ', $parts));
           ?>
@@ -103,7 +141,7 @@ render_page_head(
       </div>
     </div>
     <div class="action-group">
-      <?php if ($lMenunggu > 0): ?>
+      <?php if ($u['role'] === 'admin' && $lMenunggu > 0): ?>
         <a href="peminjaman.php?status=menunggu" class="btn-secondary btn-sm">Tinjau pengajuan</a>
       <?php endif; ?>
       <?php if ($lTerlambat > 0): ?>
@@ -120,7 +158,7 @@ render_page_head(
     <div class="kpi-note"><?= (int)$devStats['jenis'] ?> jenis tercatat di katalog</div>
   </a>
 
-  <a href="katalog.php" class="kpi-card">
+  <a href="katalog.php?avail=available" class="kpi-card">
     <div class="kpi-label">Unit tersedia</div>
     <div class="kpi-val"><?= $tersediaUnit ?></div>
     <div class="kpi-note is-ok"><?= $availPct ?>% siap dipinjam unit kerja</div>
@@ -146,7 +184,7 @@ render_page_head(
     <div class="card-head">
       <div>
         <h2 class="card-title">Stok per kategori</h2>
-        <p class="card-sub">Perbandingan unit tersedia dan sedang dipinjam di tiap kelompok perangkat</p>
+        <p class="card-sub">Pilih kategori untuk melihat daftar unit di katalog</p>
       </div>
       <div class="chart-legend" aria-label="Keterangan warna">
         <span class="legend-item"><span class="swatch swatch-avail"></span>Tersedia</span>
@@ -162,7 +200,7 @@ render_page_head(
           $pAvail = round(($avail / $tot) * 100);
           $pLoan = 100 - $pAvail;
       ?>
-        <div class="stock-row">
+        <a href="katalog.php?cat=<?= urlencode($cs['category']) ?>" class="stock-row">
           <div class="stock-row-head">
             <span class="stock-cat"><?= e($cs['category']) ?></span>
             <span class="stock-nums mono">
@@ -175,7 +213,7 @@ render_page_head(
               <div class="bar-loan" style="width:<?= $pLoan ?>%;"></div>
             <?php endif; ?>
           </div>
-        </div>
+        </a>
       <?php endforeach; ?>
     </div>
   </section>
@@ -217,6 +255,42 @@ render_page_head(
         <span class="status-count mono"><?= $lTerlambat ?></span>
       </a>
     </div>
+
+    <?php if ($upcomingDue): ?>
+      <div class="due-mini" aria-label="Jatuh tempo terdekat">
+        <div class="due-mini-head">
+          <span>Jatuh tempo terdekat</span>
+        </div>
+        <div class="due-mini-list">
+          <?php foreach ($upcomingDue as $due):
+              $dueOv = is_overdue($due);
+              $dueOvDays = overdue_days($due);
+              $dueDiff = $calcDueDiff($due);
+              if ($dueOv && $dueOvDays > 0) {
+                  $dueTag = "Terlambat {$dueOvDays} hari";
+                  $dueTagCls = 'is-overdue';
+              } elseif ($dueDiff === 0) {
+                  $dueTag = 'Hari ini';
+                  $dueTagCls = 'is-soon';
+              } elseif ($dueDiff === 1) {
+                  $dueTag = 'Besok';
+                  $dueTagCls = 'is-soon';
+              } else {
+                  $dueTag = fmt_date($due['due_date']);
+                  $dueTagCls = '';
+              }
+          ?>
+            <a href="peminjaman.php?status=<?= $dueOv ? 'terlambat' : 'dipinjam' ?>" class="due-mini-item">
+              <div class="due-mini-copy">
+                <div class="due-mini-title"><?= e($due['device_name']) ?></div>
+                <div class="due-mini-sub"><?= $u['role'] === 'admin' ? e($due['borrower']) : e($due['loan_code']) ?></div>
+              </div>
+              <span class="due-mini-tag mono <?= $dueTagCls ?>"><?= e($dueTag) ?></span>
+            </a>
+          <?php endforeach; ?>
+        </div>
+      </div>
+    <?php endif; ?>
   </section>
 </div>
 
@@ -224,9 +298,14 @@ render_page_head(
   <div class="card-head">
     <div>
       <h2 class="card-title">Peminjaman terbaru</h2>
-      <p class="card-sub">Proses persetujuan, pengembalian, atau cetak bukti langsung dari daftar ini</p>
+      <p class="card-sub">Proses persetujuan atau cetak bukti langsung dari transaksi terakhir</p>
     </div>
-    <a href="peminjaman.php" class="btn-secondary btn-sm">Lihat semua</a>
+    <div class="action-group">
+      <a href="export_csv.php" class="btn-secondary btn-sm">
+        <?= ui_icon('download', 'ico') ?><span>Unduh CSV</span>
+      </a>
+      <a href="peminjaman.php" class="btn-secondary btn-sm">Lihat semua</a>
+    </div>
   </div>
   <div class="table-wrap">
     <table>
@@ -244,9 +323,14 @@ render_page_head(
       </thead>
       <tbody>
         <?php if (!$recent): ?>
-          <tr><td colspan="8" class="empty-state">Belum ada peminjaman tercatat.</td></tr>
+          <tr><td colspan="<?= $colCount ?>" class="empty-state">Belum ada peminjaman tercatat</td></tr>
         <?php else: ?>
-          <?php foreach ($recent as $row): [$lbl, $cls] = loan_badge($row); $ov = is_overdue($row); ?>
+          <?php foreach ($recent as $row):
+              [$lbl, $cls] = loan_badge($row);
+              $ov = is_overdue($row);
+              $ovDays = overdue_days($row);
+              $dueDiff = $calcDueDiff($row);
+          ?>
             <tr class="<?= $ov ? 'row-overdue' : '' ?>">
               <td class="mono nowrap"><?= e($row['loan_code']) ?></td>
               <td>
@@ -261,7 +345,16 @@ render_page_head(
               <?php endif; ?>
               <td class="mono num-col"><?= (int)$row['qty'] ?></td>
               <td class="mono nowrap"><?= e(fmt_date($row['borrow_date'])) ?></td>
-              <td class="mono nowrap" style="<?= $ov ? 'color:#f38b8e;' : '' ?>"><?= e(fmt_date($row['due_date'])) ?></td>
+              <td class="mono nowrap">
+                <span style="<?= $ov ? 'color:#f38b8e;' : '' ?>"><?= e(fmt_date($row['due_date'])) ?></span>
+                <?php if ($ov && $ovDays > 0): ?>
+                  <div class="due-note-err mono">Terlambat <?= $ovDays ?> hari</div>
+                <?php elseif ($row['status'] === 'disetujui' && $dueDiff === 0): ?>
+                  <div class="due-note-warn mono">Jatuh tempo hari ini</div>
+                <?php elseif ($row['status'] === 'disetujui' && $dueDiff === 1): ?>
+                  <div class="due-note-warn mono">Besok</div>
+                <?php endif; ?>
+              </td>
               <td><span class="badge <?= $cls ?>"><span class="badge-dot"></span><?= e($lbl) ?></span></td>
               <td>
                 <div class="action-group">

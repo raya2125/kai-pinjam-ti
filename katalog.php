@@ -5,7 +5,7 @@ $pdo = db();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $u['role'] === 'admin') {
     if (!check_csrf()) {
-        flash('error', 'Token keamanan tidak valid.');
+        flash('error', 'Token keamanan tidak valid');
         redirect('katalog.php');
     }
     $act = $_POST['action'] ?? '';
@@ -16,13 +16,61 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $u['role'] === 'admin') {
         $brand = trim((string)($_POST['brand_model'] ?? ''));
         $loc = trim((string)($_POST['location'] ?? 'Kantor Divre III Palembang'));
         $qty = max(1, (int)($_POST['total_stock'] ?? 1));
-        $cond = trim((string)($_POST['condition_note'] ?? 'Baik, siap pakai'));
+        $cond = trim((string)($_POST['condition_note'] ?? ''));
+        if ($cond === '') {
+            $cond = 'Baik, siap pakai';
+        }
+        if ($code === '' || $name === '' || $cat === '' || $brand === '' || $loc === '') {
+            flash('error', 'Lengkapi seluruh data perangkat sebelum menyimpan');
+            redirect('katalog.php');
+        }
         try {
             $pdo->prepare('INSERT INTO devices (code, name, category, brand_model, location, total_stock, available_stock, condition_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
                 ->execute([$code, $name, $cat, $brand, $loc, $qty, $qty, $cond]);
-            flash('success', "Perangkat {$code} ({$name}) ditambahkan ke katalog.");
+            flash('success', "Perangkat {$code} ({$name}) ditambahkan ke katalog");
         } catch (PDOException $e) {
             flash('error', 'Gagal menambah perangkat. Pastikan kode barang belum terdaftar.');
+        }
+        redirect('katalog.php');
+    }
+    if ($act === 'edit') {
+        $id = (int)($_POST['id'] ?? 0);
+        $name = trim((string)($_POST['name'] ?? ''));
+        $cat = trim((string)($_POST['category'] ?? ''));
+        $brand = trim((string)($_POST['brand_model'] ?? ''));
+        $loc = trim((string)($_POST['location'] ?? ''));
+        $reqTotal = (int)($_POST['total_stock'] ?? 1);
+        $cond = trim((string)($_POST['condition_note'] ?? ''));
+        if ($cond === '') {
+            $cond = 'Baik, siap pakai';
+        }
+
+        $st = $pdo->prepare('SELECT id, code, name, total_stock, available_stock FROM devices WHERE id = ? LIMIT 1');
+        $st->execute([$id]);
+        $dev = $st->fetch();
+
+        if (!$dev) {
+            flash('error', 'Perangkat tidak ditemukan');
+            redirect('katalog.php');
+        }
+        if ($name === '' || $cat === '' || $brand === '' || $loc === '') {
+            flash('error', 'Lengkapi data perangkat sebelum menyimpan perubahan');
+            redirect('katalog.php');
+        }
+
+        $loaned = max(0, (int)$dev['total_stock'] - (int)$dev['available_stock']);
+        $minTotal = max(1, $loaned);
+        $wasClamped = $reqTotal < $minTotal;
+        $newTotal = max($minTotal, $reqTotal);
+        $newAvail = $newTotal - $loaned;
+
+        $pdo->prepare('UPDATE devices SET name = ?, category = ?, brand_model = ?, location = ?, total_stock = ?, available_stock = ?, condition_note = ? WHERE id = ?')
+            ->execute([$name, $cat, $brand, $loc, $newTotal, $newAvail, $cond, $id]);
+
+        if ($wasClamped && $loaned > 0) {
+            flash('success', "Perangkat {$dev['code']} ({$name}) diperbarui. Total stok disesuaikan menjadi {$newTotal} unit karena {$loaned} unit sedang dipinjam.");
+        } else {
+            flash('success', "Perangkat {$dev['code']} ({$name}) diperbarui ({$newAvail}/{$newTotal} tersedia)");
         }
         redirect('katalog.php');
     }
@@ -38,31 +86,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $u['role'] === 'admin') {
             if ($newTotal >= 1 && $newAvail >= 0) {
                 $pdo->prepare('UPDATE devices SET total_stock = ?, available_stock = ? WHERE id = ?')
                     ->execute([$newTotal, $newAvail, $id]);
-                flash('success', "Stok {$dev['name']} diperbarui menjadi {$newAvail}/{$newTotal} unit.");
+                flash('success', "Stok {$dev['name']} diperbarui menjadi {$newAvail}/{$newTotal} unit");
             } else {
-                flash('error', 'Stok tidak bisa dikurangi karena unit sedang dipinjam.');
+                flash('error', 'Stok tidak bisa dikurangi karena unit sedang dipinjam');
             }
         }
         redirect('katalog.php');
     }
     if ($act === 'delete') {
-        $pdo->prepare('DELETE FROM devices WHERE id = ?')->execute([(int)$_POST['id']]);
-        flash('success', 'Perangkat dihapus dari katalog.');
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0) {
+            $pdo->prepare('DELETE FROM devices WHERE id = ?')->execute([$id]);
+            flash('success', 'Perangkat dihapus dari katalog');
+        }
         redirect('katalog.php');
     }
 }
 
 $q = trim((string)($_GET['q'] ?? ''));
-if ($q !== '') {
-    $st = $pdo->prepare('SELECT * FROM devices WHERE code LIKE ? OR name LIKE ? OR category LIKE ? OR brand_model LIKE ? OR location LIKE ? ORDER BY name ASC');
-    $like = '%' . $q . '%';
-    $st->execute([$like, $like, $like, $like, $like]);
-    $devices = $st->fetchAll();
-} else {
-    $devices = $pdo->query('SELECT * FROM devices ORDER BY name ASC')->fetchAll();
+$catParam = trim((string)($_GET['cat'] ?? ''));
+$availParam = trim((string)($_GET['avail'] ?? 'all'));
+if (!in_array($availParam, ['all', 'available', 'restock'], true)) {
+    $availParam = 'all';
 }
 
-$allCodes = $pdo->query('SELECT code FROM devices')->fetchAll(PDO::FETCH_COLUMN);
+$devices = $pdo->query('SELECT * FROM devices ORDER BY name ASC')->fetchAll();
+
+$allCodes = array_column($devices, 'code');
 $prefixes = [
     'Laptop' => 'PJM-LPT',
     'Proyektor' => 'PJM-PRJ',
@@ -78,7 +128,9 @@ foreach ($prefixes as $catName => $pref) {
     foreach ($allCodes as $c) {
         if (strpos($c, $pref . '-') === 0) {
             $n = (int)substr($c, strlen($pref) + 1);
-            if ($n > $maxNum) $maxNum = $n;
+            if ($n > $maxNum) {
+                $maxNum = $n;
+            }
         }
     }
     $nextCodes[$catName] = sprintf('%s-%03d', $pref, $maxNum + 1);
@@ -86,6 +138,45 @@ foreach ($prefixes as $catName => $pref) {
 
 $categories = array_values(array_unique(array_column($devices, 'category')));
 sort($categories);
+$activeCat = ($catParam !== '' && in_array($catParam, $categories, true)) ? $catParam : 'all';
+
+$standardCategories = ['Laptop', 'Proyektor', 'Jaringan', 'Scanner', 'Tablet', 'Multimedia', 'Aksesoris'];
+$categoryOptions = array_values(array_unique(array_merge($standardCategories, $categories)));
+
+$qLower = function_exists('mb_strtolower') ? mb_strtolower($q, 'UTF-8') : strtolower($q);
+$preparedDevices = [];
+$visibleCount = 0;
+foreach ($devices as $d) {
+    $avail = (int)$d['available_stock'];
+    $tot = max(1, (int)$d['total_stock']);
+    $loaned = max(0, $tot - $avail);
+    $pct = round(($avail / $tot) * 100);
+    $loanPct = 100 - $pct;
+    $needsRestock = ($avail === 0 || $avail <= 1 || ($avail / $tot) <= 0.5);
+    $searchStr = $d['code'] . ' ' . $d['name'] . ' ' . $d['category'] . ' ' . $d['brand_model'] . ' ' . $d['location'];
+    $searchLower = function_exists('mb_strtolower') ? mb_strtolower($searchStr, 'UTF-8') : strtolower($searchStr);
+    $catOk = ($activeCat === 'all' || $d['category'] === $activeCat);
+    $availOk = ($availParam === 'all')
+        || ($availParam === 'available' && $avail > 0)
+        || ($availParam === 'restock' && $needsRestock);
+    $qOk = ($qLower === '' || strpos($searchLower, $qLower) !== false);
+    $isMatch = ($catOk && $availOk && $qOk);
+    if ($isMatch) {
+        $visibleCount++;
+    }
+    $d['_avail'] = $avail;
+    $d['_tot'] = $tot;
+    $d['_loaned'] = $loaned;
+    $d['_pct'] = $pct;
+    $d['_loanPct'] = $loanPct;
+    $d['_restock'] = $needsRestock;
+    $d['_search'] = $searchStr;
+    $d['_match'] = $isMatch;
+    $preparedDevices[] = $d;
+}
+
+$todayStr = date('Y-m-d');
+$defaultDueStr = date('Y-m-d', strtotime('+3 days'));
 
 $pageActions = '<a href="ajukan.php" class="btn-primary">' . ui_icon('plus', 'ico') . '<span>Ajukan pinjam</span></a>';
 if ($u['role'] === 'admin') {
@@ -103,33 +194,42 @@ render_page_head(
 
 <div class="filter-bar">
   <div class="filter-tabs" role="tablist" aria-label="Filter kategori">
-    <button type="button" class="tab-btn active" data-cat-filter="all">Semua</button>
+    <button type="button" class="tab-btn<?= $activeCat === 'all' ? ' active' : '' ?>" data-cat-filter="all">Semua</button>
     <?php foreach ($categories as $cat): ?>
-      <button type="button" class="tab-btn" data-cat-filter="<?= e($cat) ?>"><?= e($cat) ?></button>
+      <button type="button" class="tab-btn<?= $activeCat === $cat ? ' active' : '' ?>" data-cat-filter="<?= e($cat) ?>"><?= e($cat) ?></button>
     <?php endforeach; ?>
   </div>
-  <div style="display:flex;align-items:center;gap:12px;">
+  <div class="filter-controls">
+    <div class="avail-pills" role="group" aria-label="Filter ketersediaan">
+      <button type="button" class="avail-pill<?= $availParam === 'all' ? ' active' : '' ?>" data-avail-filter="all">Semua</button>
+      <button type="button" class="avail-pill<?= $availParam === 'available' ? ' active' : '' ?>" data-avail-filter="available">Tersedia saja</button>
+      <button type="button" class="avail-pill<?= $availParam === 'restock' ? ' active' : '' ?>" data-avail-filter="restock">Perlu restok</button>
+    </div>
     <div class="inline-search">
       <span class="search-ico"><?= ui_icon('search', 'ico') ?></span>
       <input type="text" id="catalogLiveSearch" value="<?= e($q) ?>" placeholder="Saring cepat" autocomplete="off">
     </div>
-    <div id="catalogVisibleCount" class="mono nowrap" style="font-size:12px;color:var(--muted);"><?= count($devices) ?> perangkat</div>
+    <div id="catalogVisibleCount" class="mono nowrap" style="font-size:12px;color:var(--muted);"><?= $visibleCount ?> perangkat</div>
   </div>
 </div>
 
-<?php if (!$devices): ?>
+<?php if (!$preparedDevices): ?>
   <section class="card empty-state">
-    Tidak ada perangkat yang cocok dengan kata kunci "<?= e($q) ?>".
-    <div style="margin-top:16px;"><a href="katalog.php" class="btn-secondary btn-sm">Tampilkan semua</a></div>
+    <div>Belum ada perangkat yang tercatat di katalog</div>
+    <?php if ($u['role'] === 'admin'): ?>
+      <div style="margin-top:16px;">
+        <button type="button" class="btn-primary btn-sm" onclick="openModal('addDeviceModal')">Tambah perangkat</button>
+      </div>
+    <?php endif; ?>
   </section>
 <?php else: ?>
   <div class="device-grid">
-    <?php foreach ($devices as $d):
-        $avail = (int)$d['available_stock'];
-        $tot = max(1, (int)$d['total_stock']);
-        $pct = round(($avail / $tot) * 100);
-        $loanPct = 100 - $pct;
-        $searchStr = $d['code'] . ' ' . $d['name'] . ' ' . $d['category'] . ' ' . $d['brand_model'] . ' ' . $d['location'];
+    <?php foreach ($preparedDevices as $d):
+        $avail = $d['_avail'];
+        $tot = $d['_tot'];
+        $loaned = $d['_loaned'];
+        $pct = $d['_pct'];
+        $loanPct = $d['_loanPct'];
         $devPayload = htmlspecialchars(json_encode([
             'id' => (int)$d['id'],
             'code' => $d['code'],
@@ -137,8 +237,21 @@ render_page_head(
             'location' => $d['location'],
             'available_stock' => $avail,
         ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+        $editPayload = htmlspecialchars(json_encode([
+            'id' => (int)$d['id'],
+            'code' => $d['code'],
+            'name' => $d['name'],
+            'category' => $d['category'],
+            'brand_model' => $d['brand_model'],
+            'location' => $d['location'],
+            'total_stock' => $tot,
+            'available_stock' => $avail,
+            'loaned' => $loaned,
+            'condition_note' => $d['condition_note'],
+        ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+        $delConfirm = htmlspecialchars(json_encode('Hapus perangkat ' . $d['name'] . '?', JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
     ?>
-      <article class="device-card" data-device-card data-cat="<?= e($d['category']) ?>" data-search="<?= e($searchStr) ?>">
+      <article class="device-card" data-device-card data-cat="<?= e($d['category']) ?>" data-avail="<?= $avail ?>" data-total="<?= $tot ?>" data-restock="<?= $d['_restock'] ? '1' : '0' ?>" data-search="<?= e($d['_search']) ?>"<?= !$d['_match'] ? ' style="display:none;"' : '' ?>>
         <div>
           <div class="device-top">
             <span class="device-code mono"><?= e($d['code']) ?> · <?= e($d['category']) ?></span>
@@ -168,22 +281,22 @@ render_page_head(
                     <input type="hidden" name="action" value="stock">
                     <input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
                     <input type="hidden" name="delta" value="-1">
-                    <button type="submit" class="mini-step-btn" title="Kurangi 1 stok" <?= ($avail <= 0 || $tot <= 1) ? 'disabled' : '' ?>>-</button>
+                    <button type="submit" class="mini-step-btn" title="Kurangi 1 stok" aria-label="Kurangi stok <?= e($d['name']) ?>" <?= ($avail <= 0 || $tot <= 1) ? 'disabled' : '' ?>>-</button>
                   </form>
-                  <span class="device-meter-val mono" style="min-width:34px;text-align:center;"><?= $pct ?>%</span>
+                  <span class="device-meter-val mono" style="min-width:36px;text-align:center;"><?= $pct ?>%</span>
                   <form method="post" action="katalog.php" style="margin:0;">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="stock">
                     <input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
                     <input type="hidden" name="delta" value="1">
-                    <button type="submit" class="mini-step-btn" title="Tambah 1 stok">+</button>
+                    <button type="submit" class="mini-step-btn" title="Tambah 1 stok" aria-label="Tambah stok <?= e($d['name']) ?>">+</button>
                   </form>
                 </div>
               <?php else: ?>
                 <span class="device-meter-val mono"><?= $pct ?>%</span>
               <?php endif; ?>
             </div>
-            <div class="bar-track" style="height:6px;">
+            <div class="bar-track">
               <div class="bar-avail" style="width:<?= $pct ?>%;"></div>
               <?php if ($loanPct > 0): ?>
                 <div class="bar-loan" style="width:<?= $loanPct ?>%;"></div>
@@ -203,7 +316,10 @@ render_page_head(
             <?php endif; ?>
 
             <?php if ($u['role'] === 'admin'): ?>
-              <form method="post" action="katalog.php" style="margin:0;" onsubmit="return confirm('Hapus perangkat <?= e($d['name']) ?>?');">
+              <button type="button" class="btn-secondary btn-sm btn-icon" title="Edit perangkat" aria-label="Edit <?= e($d['name']) ?>" onclick='openEditDevice(<?= $editPayload ?>)'>
+                <?= ui_icon('edit', 'ico') ?>
+              </button>
+              <form method="post" action="katalog.php" style="margin:0;" onsubmit="return confirm(<?= $delConfirm ?>);">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="delete">
                 <input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
@@ -217,18 +333,25 @@ render_page_head(
       </article>
     <?php endforeach; ?>
   </div>
+
+  <section class="card empty-state" id="catalogNoMatch"<?= $visibleCount > 0 ? ' hidden' : '' ?>>
+    <div>Tidak ada perangkat yang cocok dengan filter saat ini</div>
+    <div style="margin-top:16px;">
+      <button type="button" class="btn-secondary btn-sm" data-reset-catalog>Tampilkan semua</button>
+    </div>
+  </section>
 <?php endif; ?>
 
-<div class="modal-backdrop" id="quickLoanModal">
+<div class="modal-backdrop" id="quickLoanModal" aria-hidden="true">
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="quickLoanTitle">
     <div class="modal-head">
       <h3 id="quickLoanTitle">Pinjam perangkat</h3>
       <button type="button" class="modal-close" onclick="closeModal('quickLoanModal')" aria-label="Tutup">&times;</button>
     </div>
-    <form method="post" action="ajukan.php">
+    <form method="post" action="ajukan.php" id="quickLoanForm">
       <?= csrf_field() ?>
       <input type="hidden" name="device_id" id="qlDeviceId" value="">
-      <input type="hidden" name="borrow_date" id="qlBorrowDate" value="<?= date('Y-m-d') ?>">
+      <input type="hidden" name="borrow_date" id="qlBorrowDate" value="<?= e($todayStr) ?>">
 
       <div class="quick-device-pill">
         <div>
@@ -237,6 +360,8 @@ render_page_head(
         </div>
         <span id="qlAvailText" class="badge badge-ok mono"></span>
       </div>
+
+      <div class="form-error" id="qlFormError" role="alert" hidden></div>
 
       <div class="form-grid">
         <div class="form-group">
@@ -250,16 +375,21 @@ render_page_head(
 
         <div class="form-group">
           <label for="qlDueDate">Tanggal kembali</label>
-          <input type="date" id="qlDueDate" name="due_date" class="form-control mono" value="<?= date('Y-m-d', strtotime('+3 days')) ?>" required>
+          <input type="date" id="qlDueDate" name="due_date" class="form-control mono" min="<?= e($todayStr) ?>" value="<?= e($defaultDueStr) ?>" required>
         </div>
       </div>
 
       <div class="form-group">
         <label>Durasi cepat</label>
-        <div class="preset-row" data-duration-group data-start="#qlBorrowDate" data-end="#qlDueDate">
+        <div class="preset-row" data-duration-group data-start="#qlBorrowDate" data-end="#qlDueDate" data-output="#qlDuration" data-due-preview="#qlDuePreview">
           <button type="button" class="preset-chip" data-days="1">1 hari</button>
           <button type="button" class="preset-chip active" data-days="3">3 hari</button>
           <button type="button" class="preset-chip" data-days="7">7 hari</button>
+          <button type="button" class="preset-chip" data-days="14">14 hari</button>
+        </div>
+        <div class="duration-meta">
+          <span id="qlDuration" class="duration-readout mono">Durasi: 3 hari</span>
+          <span id="qlDuePreview" class="due-preview mono">Kembali <?= e(fmt_date($defaultDueStr)) ?></span>
         </div>
       </div>
 
@@ -286,7 +416,7 @@ render_page_head(
 </div>
 
 <?php if ($u['role'] === 'admin'): ?>
-<div class="modal-backdrop" id="addDeviceModal">
+<div class="modal-backdrop" id="addDeviceModal" aria-hidden="true">
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="addDeviceTitle">
     <div class="modal-head">
       <h3 id="addDeviceTitle">Tambah perangkat TI</h3>
@@ -299,13 +429,9 @@ render_page_head(
         <div class="form-group">
           <label for="fCat">Kategori</label>
           <select id="fCat" name="category" class="form-control" required>
-            <option value="Laptop">Laptop</option>
-            <option value="Proyektor">Proyektor</option>
-            <option value="Jaringan">Jaringan</option>
-            <option value="Scanner">Scanner</option>
-            <option value="Tablet">Tablet</option>
-            <option value="Multimedia">Multimedia</option>
-            <option value="Aksesoris">Aksesoris</option>
+            <?php foreach ($categoryOptions as $opt): ?>
+              <option value="<?= e($opt) ?>"><?= e($opt) ?></option>
+            <?php endforeach; ?>
           </select>
         </div>
         <div class="form-group">
@@ -340,6 +466,63 @@ render_page_head(
       <div class="form-foot">
         <button type="button" class="btn-secondary" onclick="closeModal('addDeviceModal')">Batal</button>
         <button type="submit" class="btn-primary">Simpan perangkat</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="editDeviceModal" aria-hidden="true">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="editDeviceTitle">
+    <div class="modal-head">
+      <h3 id="editDeviceTitle">Edit perangkat TI</h3>
+      <button type="button" class="modal-close" onclick="closeModal('editDeviceModal')" aria-label="Tutup">&times;</button>
+    </div>
+    <form method="post" action="katalog.php" id="editDeviceForm">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="edit">
+      <input type="hidden" name="id" id="edId" value="">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="edCat">Kategori</label>
+          <select id="edCat" name="category" class="form-control" required>
+            <?php foreach ($categoryOptions as $opt): ?>
+              <option value="<?= e($opt) ?>"><?= e($opt) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="edCode">Kode barang</label>
+          <input id="edCode" class="form-control mono" readonly>
+        </div>
+        <div class="form-group">
+          <label for="edName">Nama perangkat</label>
+          <input id="edName" name="name" class="form-control" placeholder="Laptop operasional" required>
+        </div>
+        <div class="form-group">
+          <label for="edBrand">Merek dan model</label>
+          <input id="edBrand" name="brand_model" class="form-control" placeholder="Lenovo ThinkPad E14" required>
+        </div>
+        <div class="form-group">
+          <label for="edLoc">Lokasi penyimpanan</label>
+          <input id="edLoc" name="location" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label for="edStock">Total stok</label>
+          <div class="stepper" data-stepper>
+            <button type="button" class="stepper-btn" data-step="-1" aria-label="Kurangi">-</button>
+            <input id="edStock" type="number" name="total_stock" class="mono" min="1" value="1" required>
+            <button type="button" class="stepper-btn" data-step="1" aria-label="Tambah">+</button>
+          </div>
+          <div id="edMinStockHint" class="field-hint mono">Minimal 1 unit</div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="edCond">Catatan kondisi</label>
+        <input id="edCond" name="condition_note" class="form-control" placeholder="Baik, lengkap dan siap pakai">
+      </div>
+      <div class="form-foot">
+        <button type="button" class="btn-secondary" onclick="closeModal('editDeviceModal')">Batal</button>
+        <button type="submit" class="btn-primary">Simpan perubahan</button>
       </div>
     </form>
   </div>
