@@ -46,9 +46,9 @@ function render_head(string $title, string $active, string $searchQ = ''): void
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=4">
+  <link rel="stylesheet" href="assets/css/style.css?v=5">
 </head>
-<body class="app-body">
+<body class="app-body" data-page="<?= e($active) ?>">
   <canvas id="corridorLiveBg" class="live-bg-canvas" aria-hidden="true"></canvas>
 
   <div class="shell">
@@ -174,8 +174,8 @@ function render_foot(): void
       </main>
     </div>
   </div>
-  <script src="assets/js/live-bg.js?v=4"></script>
-  <script src="assets/js/app.js?v=4"></script>
+  <script src="assets/js/live-bg.js?v=5"></script>
+  <script src="assets/js/app.js?v=5"></script>
 </body>
 </html>
 <?php

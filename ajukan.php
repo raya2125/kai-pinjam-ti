@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 render_head('Ajukan pinjam', 'ajukan');
 render_page_head(
     'Ajukan peminjaman',
-    'Pilih perangkat yang tersedia, isi jumlah unit, dan tentukan tanggal pengembalian'
+    'Pilih perangkat, pilih durasi, lalu kirim pengajuan dalam satu langkah'
 );
 ?>
 
@@ -54,38 +54,40 @@ render_page_head(
   <section class="card">
     <div class="card-head">
       <div>
-        <h2 class="card-title">Detail pengajuan</h2>
-        <p class="card-sub">Permintaan dikirim ke Admin TI Divre III Palembang untuk disetujui</p>
+        <h2 class="card-title">Formulir peminjaman</h2>
+        <p class="card-sub">Atas nama <?= e($u['name']) ?>, <?= e($u['unit_kerja']) ?></p>
       </div>
     </div>
 
     <form method="post" action="ajukan.php">
       <?= csrf_field() ?>
-      <div class="form-group">
-        <label for="ajukanDeviceSelect">Perangkat TI</label>
-        <select name="device_id" id="ajukanDeviceSelect" class="form-control" required>
-          <option value="">Pilih perangkat</option>
-          <?php foreach ($devices as $d): ?>
-            <option value="<?= (int)$d['id'] ?>" <?= $selectedId === (int)$d['id'] ? 'selected' : '' ?>>
-              <?= e($d['code']) ?> · <?= e($d['name']) ?> (<?= (int)$d['available_stock'] ?> tersedia)
-            </option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-
       <div class="form-grid">
         <div class="form-group">
-          <label for="ajukanQtyInput">Jumlah unit</label>
-          <input type="number" id="ajukanQtyInput" name="qty" class="form-control mono" min="1" value="1" required>
+          <label for="ajukanDeviceSelect">Perangkat TI</label>
+          <select name="device_id" id="ajukanDeviceSelect" class="form-control" required>
+            <option value="">Pilih perangkat</option>
+            <?php foreach ($devices as $d): ?>
+              <option value="<?= (int)$d['id'] ?>" <?= $selectedId === (int)$d['id'] ? 'selected' : '' ?>>
+                <?= e($d['name']) ?> (<?= (int)$d['available_stock'] ?> tersedia)
+              </option>
+            <?php endforeach; ?>
+          </select>
         </div>
+
         <div class="form-group">
-          <label for="unitKerjaField">Unit kerja peminjam</label>
-          <input type="text" id="unitKerjaField" class="form-control" value="<?= e($u['unit_kerja']) ?>" readonly>
+          <label for="ajukanQtyInput">Jumlah unit</label>
+          <div class="stepper" data-stepper>
+            <button type="button" class="stepper-btn" data-step="-1" aria-label="Kurangi">-</button>
+            <input type="number" id="ajukanQtyInput" name="qty" class="mono" min="1" value="1" required>
+            <button type="button" class="stepper-btn" data-step="1" aria-label="Tambah">+</button>
+          </div>
         </div>
+
         <div class="form-group">
           <label for="borrowDate">Tanggal pinjam</label>
           <input type="date" id="borrowDate" name="borrow_date" class="form-control mono" value="<?= date('Y-m-d') ?>" required>
         </div>
+
         <div class="form-group">
           <label for="dueDate">Rencana kembali</label>
           <input type="date" id="dueDate" name="due_date" class="form-control mono" value="<?= date('Y-m-d', strtotime('+3 days')) ?>" required>
@@ -93,8 +95,23 @@ render_page_head(
       </div>
 
       <div class="form-group">
-        <label for="purposeInput">Keperluan dinas dan lokasi penggunaan</label>
-        <textarea id="purposeInput" name="purpose" rows="4" class="form-control" placeholder="Contoh: Rapat koordinasi operasional di Stasiun Prabumulih" required></textarea>
+        <label>Durasi cepat</label>
+        <div class="preset-row" data-duration-group data-start="#borrowDate" data-end="#dueDate">
+          <button type="button" class="preset-chip" data-days="1">1 hari</button>
+          <button type="button" class="preset-chip active" data-days="3">3 hari</button>
+          <button type="button" class="preset-chip" data-days="7">7 hari</button>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="purposeInput">Keperluan dinas</label>
+        <textarea id="purposeInput" name="purpose" rows="3" class="form-control" placeholder="Tulis keperluan dinas atau pilih contoh di bawah" required></textarea>
+        <div class="preset-row" data-purpose-group data-target="#purposeInput">
+          <button type="button" class="preset-chip" data-purpose-val="Rapat koordinasi dinas di Kantor Divre III Palembang">Rapat dinas</button>
+          <button type="button" class="preset-chip" data-purpose-val="Dukungan posko operasional stasiun">Posko stasiun</button>
+          <button type="button" class="preset-chip" data-purpose-val="Inspeksi dan pemeliharaan lapangan">Tugas lapangan</button>
+          <button type="button" class="preset-chip" data-purpose-val="Presentasi dan paparan unit kerja">Presentasi</button>
+        </div>
       </div>
 
       <div class="form-foot">

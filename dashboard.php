@@ -31,7 +31,7 @@ if ($u['role'] === 'admin') {
         FROM loans l
         JOIN users u ON u.id = l.user_id
         JOIN devices d ON d.id = l.device_id
-        ORDER BY l.created_at DESC
+        ORDER BY FIELD(l.status, "menunggu", "disetujui", "dikembalikan", "ditolak"), l.created_at DESC
         LIMIT 6
     ')->fetchAll();
 } else {
@@ -54,7 +54,7 @@ if ($u['role'] === 'admin') {
         JOIN users u ON u.id = l.user_id
         JOIN devices d ON d.id = l.device_id
         WHERE l.user_id = ?
-        ORDER BY l.created_at DESC
+        ORDER BY FIELD(l.status, "menunggu", "disetujui", "dikembalikan", "ditolak"), l.created_at DESC
         LIMIT 6
     ');
     $r->execute([$u['id']]);
@@ -86,32 +86,59 @@ render_page_head(
 );
 ?>
 
+<?php if ($u['role'] === 'admin' && ($lMenunggu > 0 || $lTerlambat > 0)): ?>
+  <div class="quick-bar">
+    <div class="quick-bar-copy">
+      <span class="signal-dot" aria-hidden="true"></span>
+      <div>
+        <span>Perlu tindakan:</span>
+        <span class="quick-bar-sub">
+          <?php
+            $parts = [];
+            if ($lMenunggu > 0) $parts[] = "{$lMenunggu} pengajuan menunggu persetujuan";
+            if ($lTerlambat > 0) $parts[] = "{$lTerlambat} unit melewati batas kembali";
+            echo e(implode(' dan ', $parts));
+          ?>
+        </span>
+      </div>
+    </div>
+    <div class="action-group">
+      <?php if ($lMenunggu > 0): ?>
+        <a href="peminjaman.php?status=menunggu" class="btn-secondary btn-sm">Tinjau pengajuan</a>
+      <?php endif; ?>
+      <?php if ($lTerlambat > 0): ?>
+        <a href="peminjaman.php?status=terlambat" class="btn-danger btn-sm">Lihat terlambat</a>
+      <?php endif; ?>
+    </div>
+  </div>
+<?php endif; ?>
+
 <section class="kpi-grid" aria-label="Ringkasan angka">
-  <div class="kpi-card">
+  <a href="katalog.php" class="kpi-card">
     <div class="kpi-label">Total perangkat</div>
     <div class="kpi-val"><?= $totalUnit ?></div>
     <div class="kpi-note"><?= (int)$devStats['jenis'] ?> jenis tercatat di katalog</div>
-  </div>
+  </a>
 
-  <div class="kpi-card">
+  <a href="katalog.php" class="kpi-card">
     <div class="kpi-label">Unit tersedia</div>
     <div class="kpi-val"><?= $tersediaUnit ?></div>
     <div class="kpi-note is-ok"><?= $availPct ?>% siap dipinjam unit kerja</div>
-  </div>
+  </a>
 
-  <div class="kpi-card">
+  <a href="peminjaman.php?status=dipinjam" class="kpi-card">
     <div class="kpi-label">Sedang dipinjam</div>
     <div class="kpi-val is-accent"><?= $lDipinjam ?></div>
     <div class="kpi-note"><?= $lMenunggu ?> pengajuan menunggu persetujuan</div>
-  </div>
+  </a>
 
-  <div class="kpi-card">
+  <a href="peminjaman.php?status=terlambat" class="kpi-card">
     <div class="kpi-label">Terlambat kembali</div>
     <div class="kpi-val <?= $lTerlambat > 0 ? 'is-err' : '' ?>"><?= $lTerlambat ?></div>
     <div class="kpi-note <?= $lTerlambat > 0 ? 'is-err' : 'is-ok' ?>">
       <?= $lTerlambat > 0 ? 'Melewati batas tanggal pengembalian' : 'Semua pengembalian tepat waktu' ?>
     </div>
-  </div>
+  </a>
 </section>
 
 <div class="dash-split">
@@ -173,22 +200,22 @@ render_page_head(
     </div>
 
     <div class="status-list">
-      <div class="status-row">
+      <a href="peminjaman.php?status=dipinjam" class="status-row">
         <span class="status-left"><span class="status-dot" style="background:var(--info);"></span>Dipinjam</span>
         <span class="status-count mono"><?= $lDipinjamAktif ?></span>
-      </div>
-      <div class="status-row">
+      </a>
+      <a href="peminjaman.php?status=menunggu" class="status-row">
         <span class="status-left"><span class="status-dot" style="background:var(--warn);"></span>Menunggu</span>
         <span class="status-count mono"><?= $lMenunggu ?></span>
-      </div>
-      <div class="status-row">
+      </a>
+      <a href="peminjaman.php?status=dikembalikan" class="status-row">
         <span class="status-left"><span class="status-dot" style="background:var(--ok);"></span>Dikembalikan</span>
         <span class="status-count mono"><?= $lKembali ?></span>
-      </div>
-      <div class="status-row">
+      </a>
+      <a href="peminjaman.php?status=terlambat" class="status-row">
         <span class="status-left"><span class="status-dot" style="background:var(--err);"></span>Terlambat</span>
         <span class="status-count mono"><?= $lTerlambat ?></span>
-      </div>
+      </a>
     </div>
   </section>
 </div>
@@ -197,7 +224,7 @@ render_page_head(
   <div class="card-head">
     <div>
       <h2 class="card-title">Peminjaman terbaru</h2>
-      <p class="card-sub">Daftar transaksi terakhir beserta batas pengembalian dan bukti serah terima</p>
+      <p class="card-sub">Proses persetujuan, pengembalian, atau cetak bukti langsung dari daftar ini</p>
     </div>
     <a href="peminjaman.php" class="btn-secondary btn-sm">Lihat semua</a>
   </div>
@@ -212,7 +239,7 @@ render_page_head(
           <th>Pinjam</th>
           <th>Batas kembali</th>
           <th>Status</th>
-          <th>Bukti</th>
+          <th>Aksi</th>
         </tr>
       </thead>
       <tbody>
@@ -237,9 +264,34 @@ render_page_head(
               <td class="mono nowrap" style="<?= $ov ? 'color:#f38b8e;' : '' ?>"><?= e(fmt_date($row['due_date'])) ?></td>
               <td><span class="badge <?= $cls ?>"><span class="badge-dot"></span><?= e($lbl) ?></span></td>
               <td>
-                <a href="cetak_bukti.php?id=<?= (int)$row['id'] ?>" target="_blank" class="btn-secondary btn-sm">
-                  <?= ui_icon('pdf', 'ico') ?><span>PDF</span>
-                </a>
+                <div class="action-group">
+                  <a href="cetak_bukti.php?id=<?= (int)$row['id'] ?>" target="_blank" class="btn-secondary btn-sm">
+                    <?= ui_icon('pdf', 'ico') ?><span>PDF</span>
+                  </a>
+                  <?php if ($u['role'] === 'admin' && $row['status'] === 'menunggu'): ?>
+                    <form method="post" action="peminjaman.php" style="display:inline-flex;gap:8px;">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
+                      <input type="hidden" name="return_to" value="dashboard.php">
+                      <button name="action" value="approve" class="btn-primary btn-sm">Setujui</button>
+                      <button name="action" value="reject" class="btn-danger btn-sm">Tolak</button>
+                    </form>
+                  <?php elseif ($u['role'] === 'admin' && $row['status'] === 'disetujui'): ?>
+                    <form method="post" action="peminjaman.php" style="display:inline-flex;">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
+                      <input type="hidden" name="return_to" value="dashboard.php">
+                      <button name="action" value="return" class="btn-primary btn-sm">Kembali</button>
+                    </form>
+                  <?php elseif ($u['role'] !== 'admin' && $row['status'] === 'menunggu'): ?>
+                    <form method="post" action="peminjaman.php" style="display:inline-flex;" onsubmit="return confirm('Batalkan pengajuan <?= e($row['loan_code']) ?>?');">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
+                      <input type="hidden" name="return_to" value="dashboard.php">
+                      <button name="action" value="cancel" class="btn-danger btn-sm">Batalkan</button>
+                    </form>
+                  <?php endif; ?>
+                </div>
               </td>
             </tr>
           <?php endforeach; ?>

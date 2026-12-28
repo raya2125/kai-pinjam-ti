@@ -50,7 +50,7 @@ try {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=4">
+  <link rel="stylesheet" href="assets/css/style.css?v=5">
 </head>
 <body class="login-page">
   <section class="login-scene">
@@ -101,7 +101,7 @@ try {
         </div>
       <?php endif; ?>
 
-      <form method="post" action="login.php">
+      <form method="post" action="login.php" id="loginForm">
         <?= csrf_field() ?>
         <div class="form-group">
           <label for="email">Email dinas</label>
@@ -129,13 +129,13 @@ try {
       </form>
 
       <div class="demo-section">
-        <div class="demo-label">Akun uji coba</div>
+        <div class="demo-hint">Masuk cepat dengan akun uji coba</div>
         <div class="demo-cards">
-          <button type="button" class="demo-btn" onclick="fillDemo('pegawai@kai.id','pegawai123')">
+          <button type="button" class="demo-btn" onclick="quickDemo('pegawai@kai.id','pegawai123')">
             <span class="demo-btn-role">Pegawai</span>
             <span class="demo-btn-mail mono">pegawai@kai.id</span>
           </button>
-          <button type="button" class="demo-btn" onclick="fillDemo('admin@kai.id','admin123')">
+          <button type="button" class="demo-btn" onclick="quickDemo('admin@kai.id','admin123')">
             <span class="demo-btn-role">Admin TI</span>
             <span class="demo-btn-mail mono">admin@kai.id</span>
           </button>
@@ -148,16 +148,17 @@ try {
     </div>
   </main>
 
-  <script src="assets/js/live-bg.js?v=4"></script>
-  <script src="assets/js/app.js?v=4"></script>
+  <script src="assets/js/live-bg.js?v=5"></script>
+  <script src="assets/js/app.js?v=5"></script>
   <script>
     const pw = document.getElementById('password');
     document.getElementById('pwEyeBtn').addEventListener('click', () => {
       pw.type = pw.type === 'password' ? 'text' : 'password';
     });
-    function fillDemo(e, p) {
+    function quickDemo(e, p) {
       document.getElementById('email').value = e;
       document.getElementById('password').value = p;
+      document.getElementById('loginForm').submit();
     }
   </script>
 </body>

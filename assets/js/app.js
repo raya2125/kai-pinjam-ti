@@ -35,30 +35,147 @@ document.addEventListener('DOMContentLoaded', () => {
       backdrop.classList.toggle('open');
     });
     backdrop.addEventListener('click', closeNav);
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeNav();
-    });
   }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (sidebar) sidebar.classList.remove('open');
+      if (backdrop) backdrop.classList.remove('open');
+      document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+    }
+  });
+
+  document.querySelectorAll('.modal-backdrop').forEach((modal) => {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.classList.remove('open');
+    });
+  });
 
   const filterBtns = document.querySelectorAll('[data-cat-filter]');
   const cards = document.querySelectorAll('[data-device-card]');
   const countEl = document.getElementById('catalogVisibleCount');
-  if (filterBtns.length && cards.length) {
+  const catalogSearch = document.getElementById('catalogLiveSearch');
+
+  if (cards.length) {
+    let activeCat = 'all';
+    const applyCatalogFilter = () => {
+      const q = ((catalogSearch ? catalogSearch.value : '') || (searchInput ? searchInput.value : '')).trim().toLowerCase();
+      let visible = 0;
+      cards.forEach((card) => {
+        const cat = card.getAttribute('data-cat') || '';
+        const text = (card.getAttribute('data-search') || '').toLowerCase();
+        const catOk = activeCat === 'all' || cat === activeCat;
+        const qOk = q === '' || text.includes(q);
+        const show = catOk && qOk;
+        card.style.display = show ? 'flex' : 'none';
+        if (show) visible++;
+      });
+      if (countEl) countEl.textContent = `${visible} perangkat`;
+    };
+
     filterBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         filterBtns.forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
-        const target = btn.getAttribute('data-cat-filter');
-        let visible = 0;
-        cards.forEach((card) => {
-          const cat = card.getAttribute('data-cat');
-          const show = target === 'all' || cat === target;
-          card.style.display = show ? 'flex' : 'none';
-          if (show) visible++;
-        });
-        if (countEl) countEl.textContent = `${visible} perangkat`;
+        activeCat = btn.getAttribute('data-cat-filter') || 'all';
+        applyCatalogFilter();
       });
     });
+
+    if (catalogSearch) {
+      catalogSearch.addEventListener('input', applyCatalogFilter);
+    }
+    if (searchInput && document.body.dataset.page === 'katalog') {
+      searchInput.addEventListener('input', () => {
+        if (catalogSearch) catalogSearch.value = searchInput.value;
+        applyCatalogFilter();
+      });
+    }
+  }
+
+  const loanRows = document.querySelectorAll('[data-loan-row]');
+  const loanSearch = document.getElementById('loanLiveSearch');
+  if (loanRows.length && loanSearch) {
+    const filterLoans = () => {
+      const q = loanSearch.value.trim().toLowerCase();
+      loanRows.forEach((row) => {
+        const hay = (row.getAttribute('data-search') || '').toLowerCase();
+        row.style.display = q === '' || hay.includes(q) ? '' : 'none';
+      });
+    };
+    loanSearch.addEventListener('input', filterLoans);
+    if (searchInput && document.body.dataset.page === 'peminjaman') {
+      searchInput.addEventListener('input', () => {
+        loanSearch.value = searchInput.value;
+        filterLoans();
+      });
+    }
+  }
+
+  document.querySelectorAll('[data-stepper]').forEach((wrap) => {
+    const input = wrap.querySelector('input');
+    const dec = wrap.querySelector('[data-step="-1"]');
+    const inc = wrap.querySelector('[data-step="1"]');
+    if (!input) return;
+    const clamp = (val) => {
+      const min = parseInt(input.min || '1', 10);
+      const max = input.max ? parseInt(input.max, 10) : 999;
+      return Math.min(max, Math.max(min, val));
+    };
+    if (dec) dec.addEventListener('click', () => { input.value = String(clamp((parseInt(input.value, 10) || 1) - 1)); });
+    if (inc) inc.addEventListener('click', () => { input.value = String(clamp((parseInt(input.value, 10) || 1) + 1)); });
+  });
+
+  document.querySelectorAll('[data-duration-group]').forEach((group) => {
+    const startSel = group.getAttribute('data-start');
+    const endSel = group.getAttribute('data-end');
+    const startInput = document.querySelector(startSel);
+    const endInput = document.querySelector(endSel);
+    if (!startInput || !endInput) return;
+
+    const btns = group.querySelectorAll('[data-days]');
+    btns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const days = parseInt(btn.getAttribute('data-days') || '1', 10);
+        const base = startInput.value ? new Date(startInput.value + 'T00:00:00') : new Date();
+        base.setDate(base.getDate() + days);
+        const y = base.getFullYear();
+        const m = String(base.getMonth() + 1).padStart(2, '0');
+        const d = String(base.getDate()).padStart(2, '0');
+        endInput.value = `${y}-${m}-${d}`;
+        btns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-purpose-group]').forEach((group) => {
+    const targetSel = group.getAttribute('data-target');
+    const target = document.querySelector(targetSel);
+    if (!target) return;
+    group.querySelectorAll('[data-purpose-val]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        target.value = btn.getAttribute('data-purpose-val') || '';
+        target.focus();
+      });
+    });
+  });
+
+  const catSelect = document.getElementById('fCat');
+  const codeInput = document.getElementById('fCode');
+  if (catSelect && codeInput && window.NEXT_CODES) {
+    let manualCode = false;
+    codeInput.addEventListener('input', () => { manualCode = true; });
+    const fillCode = () => {
+      if (manualCode && codeInput.value.trim() !== '') return;
+      const suggested = window.NEXT_CODES[catSelect.value] || window.NEXT_CODES.default || '';
+      if (suggested) codeInput.value = suggested;
+    };
+    catSelect.addEventListener('change', () => {
+      manualCode = false;
+      fillCode();
+    });
+    fillCode();
   }
 
   const devSelect = document.getElementById('ajukanDeviceSelect');
@@ -71,7 +188,10 @@ document.addEventListener('DOMContentLoaded', () => {
         previewBox.innerHTML = `<p class="preview-empty">Pilih perangkat di formulir untuk melihat kode aset, lokasi penyimpanan, dan jumlah unit tersedia.</p>`;
         return;
       }
-      if (qtyInput) qtyInput.max = d.available_stock;
+      if (qtyInput) {
+        qtyInput.max = d.available_stock;
+        if (parseInt(qtyInput.value, 10) > d.available_stock) qtyInput.value = String(d.available_stock);
+      }
       previewBox.innerHTML = `
         <div class="preview-code mono">${esc(d.code)} · ${esc(d.category)}</div>
         <div class="preview-name">${esc(d.name)}</div>
@@ -109,4 +229,25 @@ function openModal(id) {
 function closeModal(id) {
   const el = document.getElementById(id);
   if (el) el.classList.remove('open');
+}
+
+function openQuickLoan(dev) {
+  const idEl = document.getElementById('qlDeviceId');
+  const nameEl = document.getElementById('qlDeviceName');
+  const metaEl = document.getElementById('qlDeviceMeta');
+  const availEl = document.getElementById('qlAvailText');
+  const qtyEl = document.getElementById('qlQty');
+  const purposeEl = document.getElementById('qlPurpose');
+  if (!idEl) return;
+
+  idEl.value = dev.id;
+  if (nameEl) nameEl.textContent = dev.name;
+  if (metaEl) metaEl.textContent = `${dev.code} · ${dev.location}`;
+  if (availEl) availEl.textContent = `${dev.available_stock} tersedia`;
+  if (qtyEl) {
+    qtyEl.value = '1';
+    qtyEl.max = String(dev.available_stock);
+  }
+  if (purposeEl) purposeEl.value = '';
+  openModal('quickLoanModal');
 }

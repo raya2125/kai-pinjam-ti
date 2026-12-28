@@ -3,10 +3,14 @@ require_once __DIR__ . '/includes/layout.php';
 $u = require_login();
 $pdo = db();
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $u['role'] === 'admin') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $returnTo = in_array($_POST['return_to'] ?? '', ['dashboard.php', 'peminjaman.php'], true)
+        ? $_POST['return_to']
+        : 'peminjaman.php';
+
     if (!check_csrf()) {
         flash('error', 'Token keamanan tidak valid.');
-        redirect('peminjaman.php');
+        redirect($returnTo);
     }
     $id = (int)($_POST['id'] ?? 0);
     $act = $_POST['action'] ?? '';
@@ -17,31 +21,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $u['role'] === 'admin') {
     $loan = $st->fetch();
 
     if ($loan) {
-        if ($act === 'approve' && $loan['status'] === 'menunggu') {
-            $dst = $pdo->prepare('SELECT available_stock FROM devices WHERE id = ?');
-            $dst->execute([$loan['device_id']]);
-            $avail = (int)$dst->fetchColumn();
-            if ($avail < (int)$loan['qty']) {
-                flash('error', 'Stok tersedia tidak cukup untuk menyetujui peminjaman ini.');
-            } else {
+        if ($act === 'cancel' && $loan['status'] === 'menunggu' && ((int)$loan['user_id'] === (int)$u['id'] || $u['role'] === 'admin')) {
+            $pdo->prepare('DELETE FROM loans WHERE id = ?')->execute([$id]);
+            flash('success', "Pengajuan {$loan['loan_code']} dibatalkan.");
+        } elseif ($u['role'] === 'admin') {
+            if ($act === 'approve' && $loan['status'] === 'menunggu') {
+                $dst = $pdo->prepare('SELECT available_stock FROM devices WHERE id = ?');
+                $dst->execute([$loan['device_id']]);
+                $avail = (int)$dst->fetchColumn();
+                if ($avail < (int)$loan['qty']) {
+                    flash('error', 'Stok tersedia tidak cukup untuk menyetujui peminjaman ini.');
+                } else {
+                    $pdo->beginTransaction();
+                    $pdo->prepare('UPDATE devices SET available_stock = available_stock - ? WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
+                    $pdo->prepare("UPDATE loans SET status = 'disetujui', admin_note = ? WHERE id = ?")->execute([$note ?: 'Disetujui dan diserahkan oleh Admin TI.', $id]);
+                    $pdo->commit();
+                    flash('success', "Peminjaman {$loan['loan_code']} disetujui dan stok diperbarui.");
+                }
+            } elseif ($act === 'reject' && $loan['status'] === 'menunggu') {
+                $pdo->prepare("UPDATE loans SET status = 'ditolak', admin_note = ? WHERE id = ?")->execute([$note ?: 'Pengajuan tidak disetujui Admin TI.', $id]);
+                flash('success', "Peminjaman {$loan['loan_code']} ditolak.");
+            } elseif ($act === 'return' && $loan['status'] === 'disetujui') {
                 $pdo->beginTransaction();
-                $pdo->prepare('UPDATE devices SET available_stock = available_stock - ? WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
-                $pdo->prepare("UPDATE loans SET status = 'disetujui', admin_note = ? WHERE id = ?")->execute([$note ?: 'Disetujui dan diserahkan oleh Admin TI.', $id]);
+                $pdo->prepare('UPDATE devices SET available_stock = LEAST(total_stock, available_stock + ?) WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
+                $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note ?: 'Dikembalikan lengkap dalam kondisi baik.', $id]);
                 $pdo->commit();
-                flash('success', "Peminjaman {$loan['loan_code']} disetujui dan stok diperbarui.");
+                flash('success', "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan.");
             }
-        } elseif ($act === 'reject' && $loan['status'] === 'menunggu') {
-            $pdo->prepare("UPDATE loans SET status = 'ditolak', admin_note = ? WHERE id = ?")->execute([$note ?: 'Pengajuan tidak disetujui Admin TI.', $id]);
-            flash('success', "Peminjaman {$loan['loan_code']} ditolak.");
-        } elseif ($act === 'return' && $loan['status'] === 'disetujui') {
-            $pdo->beginTransaction();
-            $pdo->prepare('UPDATE devices SET available_stock = LEAST(total_stock, available_stock + ?) WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
-            $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note ?: 'Dikembalikan lengkap dalam kondisi baik.', $id]);
-            $pdo->commit();
-            flash('success', "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan.");
         }
     }
-    redirect('peminjaman.php');
+    redirect($returnTo);
 }
 
 $tab = trim((string)($_GET['status'] ?? 'semua'));
@@ -108,25 +117,32 @@ render_page_head(
 ?>
 
 <section class="card">
-  <div class="tabs-wrap">
-    <a class="tab-link <?= $tab === 'semua' ? 'active' : '' ?>" href="peminjaman.php?status=semua">
-      <span>Semua</span><span class="tab-cnt mono"><?= (int)($cnts['semua'] ?? 0) ?></span>
-    </a>
-    <a class="tab-link <?= $tab === 'menunggu' ? 'active' : '' ?>" href="peminjaman.php?status=menunggu">
-      <span>Menunggu</span><span class="tab-cnt mono"><?= (int)($cnts['menunggu'] ?? 0) ?></span>
-    </a>
-    <a class="tab-link <?= $tab === 'dipinjam' ? 'active' : '' ?>" href="peminjaman.php?status=dipinjam">
-      <span>Dipinjam</span><span class="tab-cnt mono"><?= (int)($cnts['dipinjam'] ?? 0) ?></span>
-    </a>
-    <a class="tab-link <?= $tab === 'terlambat' ? 'active' : '' ?>" href="peminjaman.php?status=terlambat">
-      <span>Terlambat</span><span class="tab-cnt mono <?= (int)($cnts['terlambat'] ?? 0) > 0 ? 'is-err' : '' ?>"><?= (int)($cnts['terlambat'] ?? 0) ?></span>
-    </a>
-    <a class="tab-link <?= $tab === 'dikembalikan' ? 'active' : '' ?>" href="peminjaman.php?status=dikembalikan">
-      <span>Dikembalikan</span><span class="tab-cnt mono"><?= (int)($cnts['dikembalikan'] ?? 0) ?></span>
-    </a>
-    <a class="tab-link <?= $tab === 'ditolak' ? 'active' : '' ?>" href="peminjaman.php?status=ditolak">
-      <span>Ditolak</span><span class="tab-cnt mono"><?= (int)($cnts['ditolak'] ?? 0) ?></span>
-    </a>
+  <div class="tabs-head-row">
+    <div class="tabs-wrap">
+      <a class="tab-link <?= $tab === 'semua' ? 'active' : '' ?>" href="peminjaman.php?status=semua">
+        <span>Semua</span><span class="tab-cnt mono"><?= (int)($cnts['semua'] ?? 0) ?></span>
+      </a>
+      <a class="tab-link <?= $tab === 'menunggu' ? 'active' : '' ?>" href="peminjaman.php?status=menunggu">
+        <span>Menunggu</span><span class="tab-cnt mono"><?= (int)($cnts['menunggu'] ?? 0) ?></span>
+      </a>
+      <a class="tab-link <?= $tab === 'dipinjam' ? 'active' : '' ?>" href="peminjaman.php?status=dipinjam">
+        <span>Dipinjam</span><span class="tab-cnt mono"><?= (int)($cnts['dipinjam'] ?? 0) ?></span>
+      </a>
+      <a class="tab-link <?= $tab === 'terlambat' ? 'active' : '' ?>" href="peminjaman.php?status=terlambat">
+        <span>Terlambat</span><span class="tab-cnt mono <?= (int)($cnts['terlambat'] ?? 0) > 0 ? 'is-err' : '' ?>"><?= (int)($cnts['terlambat'] ?? 0) ?></span>
+      </a>
+      <a class="tab-link <?= $tab === 'dikembalikan' ? 'active' : '' ?>" href="peminjaman.php?status=dikembalikan">
+        <span>Dikembalikan</span><span class="tab-cnt mono"><?= (int)($cnts['dikembalikan'] ?? 0) ?></span>
+      </a>
+      <a class="tab-link <?= $tab === 'ditolak' ? 'active' : '' ?>" href="peminjaman.php?status=ditolak">
+        <span>Ditolak</span><span class="tab-cnt mono"><?= (int)($cnts['ditolak'] ?? 0) ?></span>
+      </a>
+    </div>
+
+    <div class="inline-search">
+      <span class="search-ico"><?= ui_icon('search', 'ico') ?></span>
+      <input type="text" id="loanLiveSearch" value="<?= e($q) ?>" placeholder="Saring transaksi" autocomplete="off">
+    </div>
   </div>
 
   <div class="table-wrap">
@@ -147,8 +163,12 @@ render_page_head(
         <?php if (!$rows): ?>
           <tr><td colspan="8" class="empty-state">Tidak ada data peminjaman pada kategori ini.</td></tr>
         <?php else: ?>
-          <?php foreach ($rows as $r): [$lbl, $cls] = loan_badge($r); $ov = is_overdue($r); ?>
-            <tr class="<?= $ov ? 'row-overdue' : '' ?>">
+          <?php foreach ($rows as $r):
+              [$lbl, $cls] = loan_badge($r);
+              $ov = is_overdue($r);
+              $hay = $r['loan_code'] . ' ' . $r['device_name'] . ' ' . $r['device_code'] . ' ' . $r['borrower'] . ' ' . $r['purpose'];
+          ?>
+            <tr class="<?= $ov ? 'row-overdue' : '' ?>" data-loan-row data-search="<?= e($hay) ?>">
               <td class="mono nowrap"><?= e($r['loan_code']) ?></td>
               <td>
                 <div class="cell-main"><?= e($r['device_name']) ?></div>
@@ -187,7 +207,13 @@ render_page_head(
                     <form method="post" action="peminjaman.php" style="display:inline-flex;">
                       <?= csrf_field() ?>
                       <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
-                      <button name="action" value="return" class="btn-primary btn-sm">Tandai kembali</button>
+                      <button name="action" value="return" class="btn-primary btn-sm">Kembali</button>
+                    </form>
+                  <?php elseif ($u['role'] !== 'admin' && $r['status'] === 'menunggu'): ?>
+                    <form method="post" action="peminjaman.php" style="display:inline-flex;" onsubmit="return confirm('Batalkan pengajuan <?= e($r['loan_code']) ?>?');">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+                      <button name="action" value="cancel" class="btn-danger btn-sm">Batalkan</button>
                     </form>
                   <?php endif; ?>
                 </div>
