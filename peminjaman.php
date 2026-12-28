@@ -128,11 +128,6 @@ $calcDueDiff = static function (array $loan) use ($todayDate): ?int {
     return $diff->invert ? -(int)$diff->days : (int)$diff->days;
 };
 
-$exportParams = ['status' => $tab];
-if ($q !== '') {
-    $exportParams['q'] = $q;
-}
-$exportHref = 'export_csv.php?' . http_build_query($exportParams);
 $colCount = $u['role'] === 'admin' ? 8 : 7;
 
 render_head('Data peminjaman', 'peminjaman', $q);
@@ -142,7 +137,6 @@ render_page_head(
         ? 'Persetujuan pengajuan dan pencatatan pengembalian unit TI Divre III'
         : 'Pantau status pengajuan dan unduh berita acara peminjaman Anda',
     (int)($cnts['semua'] ?? 0) . ' transaksi',
-    '<a href="' . e($exportHref) . '" class="btn-secondary">' . ui_icon('download', 'ico') . '<span>Unduh CSV</span></a>' .
     '<a href="ajukan.php" class="btn-primary">' . ui_icon('plus', 'ico') . '<span>Ajukan pinjam</span></a>'
 );
 ?>

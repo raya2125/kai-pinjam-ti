@@ -240,14 +240,6 @@ function render_foot(): void
 
         <div class="cmd-group" data-cmd-group>
           <div class="cmd-group-label">Aksi cepat</div>
-          <a class="cmd-item" role="option" href="export_csv.php" data-cmd-item data-cmd-search="ekspor csv unduh excel laporan rekap data peminjaman">
-            <span class="cmd-item-ico"><?= ui_icon('download', 'ico') ?></span>
-            <span class="cmd-item-main">
-              <span class="cmd-item-title">Ekspor CSV</span>
-              <span class="cmd-item-meta">Unduh rekap peminjaman dalam berkas CSV</span>
-            </span>
-            <span class="cmd-item-right mono">CSV</span>
-          </a>
           <button type="submit" form="switchRoleForm" class="cmd-item" role="option" data-cmd-item data-cmd-search="ganti peran role akun demo pegawai admin ti">
             <span class="cmd-item-ico"><?= ui_icon('swap', 'ico') ?></span>
             <span class="cmd-item-main">

@@ -1,17 +1,26 @@
 <?php
 date_default_timezone_set('Asia/Jakarta');
 
+$localCfg = [];
+$localCfgPath = __DIR__ . DIRECTORY_SEPARATOR . 'db.local.php';
+if (is_file($localCfgPath)) {
+    $loaded = require $localCfgPath;
+    if (is_array($loaded)) {
+        $localCfg = $loaded;
+    }
+}
+
 $envHost = getenv('MYSQLHOST');
 $envPort = getenv('MYSQLPORT');
 $envName = getenv('MYSQLDATABASE');
 $envUser = getenv('MYSQLUSER');
 $envPass = getenv('MYSQLPASSWORD');
 
-define('DB_HOST', ($envHost !== false && $envHost !== '') ? $envHost : ((getenv('DB_HOST') !== false && getenv('DB_HOST') !== '') ? (string)getenv('DB_HOST') : '127.0.0.1'));
-define('DB_PORT', ($envPort !== false && $envPort !== '') ? $envPort : ((getenv('DB_PORT') !== false && getenv('DB_PORT') !== '') ? (string)getenv('DB_PORT') : '3306'));
-define('DB_NAME', ($envName !== false && $envName !== '') ? $envName : ((getenv('DB_NAME') !== false && getenv('DB_NAME') !== '') ? (string)getenv('DB_NAME') : 'kai_pinjam_ti'));
-define('DB_USER', ($envUser !== false && $envUser !== '') ? $envUser : ((getenv('DB_USER') !== false && getenv('DB_USER') !== '') ? (string)getenv('DB_USER') : 'root'));
-define('DB_PASS', $envPass !== false ? $envPass : (getenv('DB_PASS') !== false ? (string)getenv('DB_PASS') : ''));
+define('DB_HOST', isset($localCfg['host']) && $localCfg['host'] !== '' ? (string)$localCfg['host'] : (($envHost !== false && $envHost !== '') ? $envHost : ((getenv('DB_HOST') !== false && getenv('DB_HOST') !== '') ? (string)getenv('DB_HOST') : '127.0.0.1')));
+define('DB_PORT', isset($localCfg['port']) && $localCfg['port'] !== '' ? (string)$localCfg['port'] : (($envPort !== false && $envPort !== '') ? $envPort : ((getenv('DB_PORT') !== false && getenv('DB_PORT') !== '') ? (string)getenv('DB_PORT') : '3306')));
+define('DB_NAME', isset($localCfg['name']) && $localCfg['name'] !== '' ? (string)$localCfg['name'] : (($envName !== false && $envName !== '') ? $envName : ((getenv('DB_NAME') !== false && getenv('DB_NAME') !== '') ? (string)getenv('DB_NAME') : 'kai_pinjam_ti')));
+define('DB_USER', isset($localCfg['user']) && $localCfg['user'] !== '' ? (string)$localCfg['user'] : (($envUser !== false && $envUser !== '') ? $envUser : ((getenv('DB_USER') !== false && getenv('DB_USER') !== '') ? (string)getenv('DB_USER') : 'root')));
+define('DB_PASS', array_key_exists('pass', $localCfg) ? (string)$localCfg['pass'] : ($envPass !== false ? $envPass : (getenv('DB_PASS') !== false ? (string)getenv('DB_PASS') : '')));
 
 function ensure_schema(PDO $pdo): void
 {
