@@ -1,4 +1,6 @@
 document.addEventListener('DOMContentLoaded', () => {
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   const clockEl = document.getElementById('liveWibClock');
   if (clockEl) {
     const updateClock = () => {
@@ -9,6 +11,33 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     updateClock();
     setInterval(updateClock, 15000);
+  }
+
+  if (!reduced) {
+    document.querySelectorAll('.kpi-val, .status-summary-num, .login-fact-val').forEach((el) => {
+      const raw = el.textContent.trim();
+      const target = parseInt(raw, 10);
+      if (Number.isNaN(target) || String(target) !== raw || target <= 0) return;
+      const start = performance.now();
+      const duration = 640;
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = String(Math.round(target * eased));
+        if (t < 1) requestAnimationFrame(step);
+        else el.textContent = String(target);
+      };
+      el.textContent = '0';
+      requestAnimationFrame(step);
+    });
+
+    document.querySelectorAll('.kpi-card, .device-card, .demo-btn').forEach((card) => {
+      card.addEventListener('pointermove', (ev) => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${ev.clientX - r.left}px`);
+        card.style.setProperty('--my', `${ev.clientY - r.top}px`);
+      }, { passive: true });
+    });
   }
 
   const searchInput = document.getElementById('globalSearchInput');
@@ -58,7 +87,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (cards.length) {
     let activeCat = 'all';
-    const applyCatalogFilter = () => {
+    const applyCatalogFilter = (reanimate) => {
       const q = ((catalogSearch ? catalogSearch.value : '') || (searchInput ? searchInput.value : '')).trim().toLowerCase();
       let visible = 0;
       cards.forEach((card) => {
@@ -68,7 +97,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const qOk = q === '' || text.includes(q);
         const show = catOk && qOk;
         card.style.display = show ? 'flex' : 'none';
-        if (show) visible++;
+        if (show) {
+          if (reanimate && !reduced) {
+            card.style.animation = 'none';
+            void card.offsetWidth;
+            card.style.animation = `riseUp 320ms cubic-bezier(0.22, 1, 0.36, 1) ${visible * 35}ms both`;
+          }
+          visible++;
+        }
       });
       if (countEl) countEl.textContent = `${visible} perangkat`;
     };
@@ -78,17 +114,17 @@ document.addEventListener('DOMContentLoaded', () => {
         filterBtns.forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         activeCat = btn.getAttribute('data-cat-filter') || 'all';
-        applyCatalogFilter();
+        applyCatalogFilter(true);
       });
     });
 
     if (catalogSearch) {
-      catalogSearch.addEventListener('input', applyCatalogFilter);
+      catalogSearch.addEventListener('input', () => applyCatalogFilter(false));
     }
     if (searchInput && document.body.dataset.page === 'katalog') {
       searchInput.addEventListener('input', () => {
         if (catalogSearch) catalogSearch.value = searchInput.value;
-        applyCatalogFilter();
+        applyCatalogFilter(false);
       });
     }
   }
@@ -219,6 +255,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function esc(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function dismissAlert(el) {
+  if (!el) return;
+  el.classList.add('is-leaving');
+  setTimeout(() => el.remove(), 200);
 }
 
 function openModal(id) {

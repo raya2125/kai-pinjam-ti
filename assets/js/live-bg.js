@@ -8,38 +8,53 @@
     let w = 0;
     let h = 0;
     let dpr = 1;
-    let pointer = { x: -9999, y: -9999, tx: -9999, ty: -9999 };
+    let pointer = { x: -9999, y: -9999, tx: -9999, ty: -9999, active: false };
     let tracks = [];
     let stations = [];
     let pulses = [];
+    let ripples = [];
+    let ambientNodes = [];
 
     const stationLabels = ['PLG', 'KPT', 'PBM', 'ME', 'LT', 'LLG'];
 
     function buildGeometry() {
       tracks = [
-        { yBase: h * 0.19, amp: h * 0.045, freq: 1.15, phase: 0.2, accent: false },
-        { yBase: h * 0.44, amp: h * 0.065, freq: 0.95, phase: 1.4, accent: true },
-        { yBase: h * 0.465, amp: h * 0.065, freq: 0.95, phase: 1.4, accent: false },
-        { yBase: h * 0.74, amp: h * 0.05, freq: 1.25, phase: 2.8, accent: false },
-        { yBase: h * 0.89, amp: h * 0.03, freq: 0.85, phase: 4.1, accent: false }
+        { yBase: h * 0.16, amp: h * 0.04, freq: 1.15, phase: 0.2, accent: false },
+        { yBase: h * 0.38, amp: h * 0.06, freq: 0.92, phase: 1.35, accent: true },
+        { yBase: h * 0.405, amp: h * 0.06, freq: 0.92, phase: 1.35, accent: false },
+        { yBase: h * 0.67, amp: h * 0.055, freq: 1.18, phase: 2.6, accent: false },
+        { yBase: h * 0.86, amp: h * 0.032, freq: 0.85, phase: 4.0, accent: false }
       ];
 
       const mainTrack = tracks[1];
       stations = stationLabels.map((code, idx) => {
-        const t = 0.14 + (idx / (stationLabels.length - 1)) * 0.78;
-        return { code, t, track: mainTrack };
+        const t = 0.2 + (idx / (stationLabels.length - 1)) * 0.72;
+        return { code, t, track: mainTrack, lastPing: -10 };
       });
 
       pulses = [
-        { trackIdx: 1, pos: 0.08, speed: 0.022, len: 0.055, dir: 1, warm: true },
-        { trackIdx: 2, pos: 0.78, speed: 0.017, len: 0.04, dir: -1, warm: false },
-        { trackIdx: 0, pos: 0.42, speed: 0.014, len: 0.035, dir: 1, warm: false },
-        { trackIdx: 3, pos: 0.62, speed: 0.019, len: 0.045, dir: -1, warm: true }
+        { trackIdx: 1, pos: 0.05, speed: 0.052, len: 0.08, dir: 1, warm: true },
+        { trackIdx: 2, pos: 0.82, speed: 0.04, len: 0.065, dir: -1, warm: false },
+        { trackIdx: 0, pos: 0.34, speed: 0.034, len: 0.055, dir: 1, warm: false },
+        { trackIdx: 3, pos: 0.64, speed: 0.044, len: 0.07, dir: -1, warm: true },
+        { trackIdx: 4, pos: 0.18, speed: 0.028, len: 0.05, dir: 1, warm: false }
       ];
+
+      ambientNodes = [];
+      for (let i = 0; i < 18; i++) {
+        ambientNodes.push({
+          x: ((i * 197 + 43) % 100) / 100,
+          y: ((i * 131 + 19) % 100) / 100,
+          vx: (((i % 5) - 2) * 0.004) + 0.002,
+          vy: ((((i + 2) % 5) - 2) * 0.003) - 0.001,
+          r: (i % 3 === 0) ? 1.8 : 1.1,
+          warm: i % 6 === 0
+        });
+      }
     }
 
     function trackY(track, t, time) {
-      const drift = Math.sin(time * 0.00018 + track.phase) * 8;
+      const drift = Math.sin(time * 0.00045 + track.phase + t * 1.4) * 10;
       return track.yBase + Math.sin(t * Math.PI * track.freq + track.phase) * track.amp + drift;
     }
 
@@ -59,30 +74,55 @@
     function draw(time) {
       ctx.clearRect(0, 0, w, h);
 
-      pointer.x += (pointer.tx - pointer.x) * 0.08;
-      pointer.y += (pointer.ty - pointer.y) * 0.08;
+      pointer.x += (pointer.tx - pointer.x) * 0.12;
+      pointer.y += (pointer.ty - pointer.y) * 0.12;
 
-      const step = 56;
-      ctx.fillStyle = 'rgba(238, 240, 245, 0.08)';
+      const waveX1 = w * (0.72 + Math.sin(time * 0.00022) * 0.12);
+      const waveY1 = h * (0.26 + Math.cos(time * 0.00019) * 0.1);
+      const g1 = ctx.createRadialGradient(waveX1, waveY1, 0, waveX1, waveY1, Math.max(w, h) * 0.42);
+      g1.addColorStop(0, 'rgba(30, 48, 92, 0.14)');
+      g1.addColorStop(1, 'rgba(15, 18, 24, 0)');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, w, h);
+
+      const waveX2 = w * (0.28 + Math.cos(time * 0.00018) * 0.1);
+      const waveY2 = h * (0.76 + Math.sin(time * 0.00024) * 0.08);
+      const g2 = ctx.createRadialGradient(waveX2, waveY2, 0, waveX2, waveY2, Math.max(w, h) * 0.34);
+      g2.addColorStop(0, 'rgba(240, 100, 43, 0.055)');
+      g2.addColorStop(1, 'rgba(15, 18, 24, 0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, w, h);
+
+      const step = 52;
       for (let gx = step; gx < w; gx += step) {
         for (let gy = step; gy < h; gy += step) {
           const dx = gx - pointer.x;
           const dy = gy - pointer.y;
           const dist = Math.hypot(dx, dy);
-          if (dist < 180) {
-            const boost = (1 - dist / 180) * 0.24;
-            ctx.fillStyle = `rgba(240, 100, 43, ${(0.10 + boost).toFixed(3)})`;
-            ctx.fillRect(gx - 1.25, gy - 1.25, 2.5, 2.5);
-            ctx.fillStyle = 'rgba(238, 240, 245, 0.08)';
+          if (pointer.active && dist < 190) {
+            const k = 1 - dist / 190;
+            ctx.fillStyle = `rgba(240, 100, 43, ${(0.09 + k * 0.34).toFixed(3)})`;
+            const sz = 1.6 + k * 1.4;
+            ctx.fillRect(gx - sz / 2, gy - sz / 2, sz, sz);
           } else {
+            ctx.fillStyle = 'rgba(238, 240, 245, 0.07)';
             ctx.fillRect(gx - 0.75, gy - 0.75, 1.5, 1.5);
           }
         }
       }
 
+      ambientNodes.forEach((n) => {
+        const nx = n.x * w;
+        const ny = n.y * h;
+        ctx.beginPath();
+        ctx.arc(nx, ny, n.r, 0, Math.PI * 2);
+        ctx.fillStyle = n.warm ? 'rgba(240, 100, 43, 0.35)' : 'rgba(238, 240, 245, 0.16)';
+        ctx.fill();
+      });
+
       tracks.forEach((tr) => {
         ctx.beginPath();
-        const segs = 56;
+        const segs = 60;
         for (let i = 0; i <= segs; i++) {
           const t = i / segs;
           const x = t * w;
@@ -90,15 +130,15 @@
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = tr.accent ? 'rgba(238, 240, 245, 0.11)' : 'rgba(238, 240, 245, 0.055)';
-        ctx.lineWidth = tr.accent ? 1.3 : 1;
+        ctx.strokeStyle = tr.accent ? 'rgba(238, 240, 245, 0.12)' : 'rgba(238, 240, 245, 0.055)';
+        ctx.lineWidth = tr.accent ? 1.25 : 1;
         ctx.stroke();
 
         if (tr.accent) {
-          ctx.strokeStyle = 'rgba(238, 240, 245, 0.055)';
+          ctx.strokeStyle = 'rgba(238, 240, 245, 0.06)';
           ctx.lineWidth = 1;
-          for (let i = 1; i < 48; i++) {
-            const t = i / 48;
+          for (let i = 1; i < 52; i++) {
+            const t = i / 52;
             const x = t * w;
             const y = trackY(tr, t, time);
             ctx.beginPath();
@@ -114,22 +154,35 @@
       stations.forEach((s) => {
         const sx = s.t * w;
         const sy = trackY(s.track, s.t, time);
-        const nearWarm = pulses.some((p) => p.trackIdx === 1 && Math.abs(p.pos - s.t) < 0.06);
+        const nearWarm = pulses.some((p) => p.trackIdx === 1 && Math.abs(p.pos - s.t) < 0.045);
+        if (nearWarm && time - s.lastPing > 1800) {
+          s.lastPing = time;
+          ripples.push({ x: sx, y: sy, r: 4, maxR: 34, alpha: 0.55 });
+        }
         ctx.beginPath();
-        ctx.arc(sx, sy, nearWarm ? 3.5 : 2.6, 0, Math.PI * 2);
-        ctx.fillStyle = nearWarm ? 'rgba(240, 100, 43, 0.85)' : 'rgba(238, 240, 245, 0.24)';
+        ctx.arc(sx, sy, nearWarm ? 3.8 : 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = nearWarm ? 'rgba(240, 100, 43, 0.92)' : 'rgba(238, 240, 245, 0.28)';
         ctx.fill();
-        ctx.fillStyle = nearWarm ? 'rgba(240, 100, 43, 0.72)' : 'rgba(136, 146, 168, 0.34)';
-        ctx.fillText(s.code, sx, sy - 10);
+        ctx.fillStyle = nearWarm ? 'rgba(240, 100, 43, 0.85)' : 'rgba(136, 146, 168, 0.36)';
+        ctx.fillText(s.code, sx, sy - 11);
       });
+
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(240, 100, 43, ${rp.alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
 
       pulses.forEach((p) => {
         const tr = tracks[p.trackIdx];
-        const segs = 16;
+        const segs = 18;
         ctx.beginPath();
         for (let i = 0; i <= segs; i++) {
           const frac = i / segs;
-          let t = p.pos - p.dir * frac * p.len;
+          const t = p.pos - p.dir * frac * p.len;
           const x = t * w;
           const y = trackY(tr, t, time);
           if (i === 0) ctx.moveTo(x, y);
@@ -141,26 +194,33 @@
         const tailY = trackY(tr, p.pos - p.dir * p.len, time);
         const grad = ctx.createLinearGradient(headX, headY, tailX, tailY);
         if (p.warm) {
-          grad.addColorStop(0, 'rgba(240, 100, 43, 0.80)');
+          grad.addColorStop(0, 'rgba(240, 100, 43, 0.9)');
           grad.addColorStop(1, 'rgba(240, 100, 43, 0)');
         } else {
-          grad.addColorStop(0, 'rgba(238, 240, 245, 0.42)');
+          grad.addColorStop(0, 'rgba(238, 240, 245, 0.48)');
           grad.addColorStop(1, 'rgba(238, 240, 245, 0)');
         }
         ctx.strokeStyle = grad;
-        ctx.lineWidth = p.warm ? 2 : 1.3;
+        ctx.lineWidth = p.warm ? 2.2 : 1.4;
         ctx.stroke();
 
+        if (p.warm) {
+          ctx.beginPath();
+          ctx.arc(headX, headY, 7, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(240, 100, 43, 0.16)';
+          ctx.fill();
+        }
+
         ctx.beginPath();
-        ctx.arc(headX, headY, p.warm ? 2.8 : 1.8, 0, Math.PI * 2);
-        ctx.fillStyle = p.warm ? 'rgba(240, 100, 43, 0.95)' : 'rgba(238, 240, 245, 0.6)';
+        ctx.arc(headX, headY, p.warm ? 2.8 : 1.9, 0, Math.PI * 2);
+        ctx.fillStyle = p.warm ? '#F0642B' : 'rgba(238, 240, 245, 0.68)';
         ctx.fill();
       });
     }
 
     let lastFrame = 0;
     let lastTime = performance.now();
-    const targetMs = 1000 / 24;
+    const targetMs = 1000 / 40;
 
     function tick(now) {
       requestAnimationFrame(tick);
@@ -175,6 +235,22 @@
         if (p.dir < 0 && p.pos < -p.len) p.pos = 1 + p.len;
       });
 
+      ambientNodes.forEach((n) => {
+        n.x += n.vx * dt;
+        n.y += n.vy * dt;
+        if (n.x < 0) n.x = 1;
+        if (n.x > 1) n.x = 0;
+        if (n.y < 0) n.y = 1;
+        if (n.y > 1) n.y = 0;
+      });
+
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        rp.r += 28 * dt;
+        rp.alpha -= 0.52 * dt;
+        if (rp.alpha <= 0 || rp.r >= rp.maxR) ripples.splice(i, 1);
+      }
+
       draw(now);
     }
 
@@ -182,6 +258,7 @@
     window.addEventListener('pointermove', (ev) => {
       pointer.tx = ev.clientX;
       pointer.ty = ev.clientY;
+      pointer.active = true;
     }, { passive: true });
 
     resize();
@@ -206,9 +283,10 @@
     let h = 0;
     let dpr = 1;
     let imgReady = false;
+    let mouse = { x: -999, y: -999 };
     let pulses = [
-      { t: 0.12, speed: 0.05, warm: true },
-      { t: 0.68, speed: 0.036, warm: false }
+      { t: 0.1, speed: 0.095, warm: true },
+      { t: 0.62, speed: 0.068, warm: false }
     ];
 
     const img = new Image();
@@ -305,17 +383,23 @@
       }
     }
 
-    function drawFrame(step, now) {
+    function drawFrame(step) {
       ctx.clearRect(0, 0, w, h);
 
       if (atlas && warmAtlas) {
         for (let i = 0; i < cells.length; i++) {
           const c = cells[i];
-          const jitter = Math.sin(c.seed * 600 + step * 0.45) > 0.94 ? 1 : 0;
-          const idx = Math.min(chars.length - 1, Math.max(1, Math.floor(c.lum * (chars.length - 1)) + jitter));
-          const sheet = c.warm ? warmAtlas : atlas;
-          ctx.globalAlpha = c.warm ? Math.min(0.95, c.lum * 1.25) : Math.min(0.58, c.lum * 0.76);
-          ctx.drawImage(sheet, idx * cell, 0, cell, cell, c.x * cell, c.y * cell, cell, cell);
+          const px = c.x * cell;
+          const py = c.y * cell;
+          const dist = Math.hypot(px - mouse.x, py - mouse.y);
+          const nearMouse = dist < 110;
+          const jitter = Math.sin(c.seed * 600 + step * 0.45) > 0.91 ? 1 : 0;
+          const idx = Math.min(chars.length - 1, Math.max(1, Math.floor(c.lum * (chars.length - 1)) + jitter + (nearMouse ? 2 : 0)));
+          const useWarm = c.warm || (nearMouse && dist < 68);
+          const sheet = useWarm ? warmAtlas : atlas;
+          const baseAlpha = useWarm ? Math.min(0.95, c.lum * 1.25) : Math.min(0.58, c.lum * 0.76);
+          ctx.globalAlpha = nearMouse ? Math.min(1, baseAlpha + 0.25) : baseAlpha;
+          ctx.drawImage(sheet, idx * cell, 0, cell, cell, px, py, cell, cell);
         }
       }
 
@@ -329,7 +413,7 @@
       ctx.beginPath();
       ctx.moveTo(trackStart, trackYBase);
       ctx.lineTo(trackEnd, trackYBase);
-      ctx.strokeStyle = 'rgba(238, 240, 245, 0.14)';
+      ctx.strokeStyle = 'rgba(238, 240, 245, 0.16)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
@@ -338,30 +422,40 @@
       ctx.textAlign = 'center';
 
       stops.forEach((code, idx) => {
-        const x = trackStart + (idx / (stops.length - 1)) * span;
+        const stopT = idx / (stops.length - 1);
+        const x = trackStart + stopT * span;
+        const nearTrain = pulses.some((p) => p.warm && Math.abs(p.t - stopT) < 0.075);
+
+        if (nearTrain) {
+          ctx.beginPath();
+          ctx.arc(x, trackYBase, 9, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(240, 100, 43, 0.22)';
+          ctx.fill();
+        }
+
         ctx.beginPath();
-        ctx.arc(x, trackYBase, 3, 0, Math.PI * 2);
-        ctx.fillStyle = idx < 3 ? '#F0642B' : '#647089';
+        ctx.arc(x, trackYBase, nearTrain ? 4 : 3, 0, Math.PI * 2);
+        ctx.fillStyle = nearTrain ? '#F0642B' : '#EEF0F5';
         ctx.fill();
-        ctx.fillStyle = idx < 3 ? '#EEF0F5' : '#8892A8';
+        ctx.fillStyle = nearTrain ? '#F0642B' : '#A3ABB9';
         ctx.fillText(code, x, trackYBase + 18);
       });
 
       pulses.forEach((p) => {
         const px = trackStart + p.t * span;
-        const tail = Math.max(trackStart, px - 52);
+        const tail = Math.max(trackStart, px - 68);
         const g = ctx.createLinearGradient(px, trackYBase, tail, trackYBase);
-        g.addColorStop(0, p.warm ? 'rgba(240, 100, 43, 0.95)' : 'rgba(238, 240, 245, 0.55)');
+        g.addColorStop(0, p.warm ? 'rgba(240, 100, 43, 0.95)' : 'rgba(238, 240, 245, 0.6)');
         g.addColorStop(1, 'rgba(240, 100, 43, 0)');
         ctx.beginPath();
         ctx.moveTo(tail, trackYBase);
         ctx.lineTo(px, trackYBase);
         ctx.strokeStyle = g;
-        ctx.lineWidth = p.warm ? 2.2 : 1.4;
+        ctx.lineWidth = p.warm ? 2.4 : 1.5;
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.arc(px, trackYBase, p.warm ? 3 : 2, 0, Math.PI * 2);
+        ctx.arc(px, trackYBase, p.warm ? 3.2 : 2.1, 0, Math.PI * 2);
         ctx.fillStyle = p.warm ? '#F0642B' : '#EEF0F5';
         ctx.fill();
       });
@@ -380,13 +474,24 @@
       atlas = makeAtlas('#C4CCE0');
       warmAtlas = makeAtlas('#F0642B');
       sampleScene();
-      drawFrame(0, 0);
+      drawFrame(0);
     }
+
+    canvas.parentElement.addEventListener('pointermove', (ev) => {
+      const r = canvas.getBoundingClientRect();
+      mouse.x = ev.clientX - r.left;
+      mouse.y = ev.clientY - r.top;
+    }, { passive: true });
+
+    canvas.parentElement.addEventListener('pointerleave', () => {
+      mouse.x = -999;
+      mouse.y = -999;
+    }, { passive: true });
 
     img.onload = () => {
       imgReady = true;
       sampleScene();
-      drawFrame(0, 0);
+      drawFrame(0);
     };
     if (img.complete && img.naturalWidth > 0) {
       imgReady = true;
@@ -401,7 +506,7 @@
     let step = 0;
     let last = 0;
     let lastTime = performance.now();
-    const fpsMs = 1000 / 10;
+    const fpsMs = 1000 / 14;
 
     function loop(now) {
       requestAnimationFrame(loop);
@@ -414,7 +519,7 @@
         p.t += p.speed * dt;
         if (p.t > 1) p.t = 0;
       });
-      drawFrame(step, now);
+      drawFrame(step);
     }
 
     window.addEventListener('resize', resize, { passive: true });

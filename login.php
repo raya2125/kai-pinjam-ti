@@ -50,7 +50,7 @@ try {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=5">
+  <link rel="stylesheet" href="assets/css/style.css?v=6">
 </head>
 <body class="login-page">
   <section class="login-scene">
@@ -148,8 +148,8 @@ try {
     </div>
   </main>
 
-  <script src="assets/js/live-bg.js?v=5"></script>
-  <script src="assets/js/app.js?v=5"></script>
+  <script src="assets/js/live-bg.js?v=6"></script>
+  <script src="assets/js/app.js?v=6"></script>
   <script>
     const pw = document.getElementById('password');
     document.getElementById('pwEyeBtn').addEventListener('click', () => {

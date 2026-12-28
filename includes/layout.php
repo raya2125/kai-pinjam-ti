@@ -24,15 +24,6 @@ function render_head(string $title, string $active, string $searchQ = ''): void
         ['key' => 'peminjaman', 'label' => 'Data peminjaman', 'href' => 'peminjaman.php', 'icon' => 'clipboard', 'count' => $pendingCount > 0 ? (string)$pendingCount : ''],
     ];
 
-    $stations = [
-        ['code' => 'PLG', 'name' => 'Palembang', 'active' => true],
-        ['code' => 'KPT', 'name' => 'Kertapati', 'active' => true],
-        ['code' => 'PBM', 'name' => 'Prabumulih', 'active' => true],
-        ['code' => 'ME',  'name' => 'Muara Enim', 'active' => false],
-        ['code' => 'LT',  'name' => 'Lahat', 'active' => false],
-        ['code' => 'LLG', 'name' => 'Lubuklinggau', 'active' => false],
-    ];
-
     $initial = strtoupper(substr($u['name'], 0, 1));
     $roleLabel = $u['role'] === 'admin' ? 'Admin TI' : 'Pegawai';
     $qVal = $searchQ !== '' ? $searchQ : trim((string)($_GET['q'] ?? ''));
@@ -46,7 +37,7 @@ function render_head(string $title, string $active, string $searchQ = ''): void
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=5">
+  <link rel="stylesheet" href="assets/css/style.css?v=6">
 </head>
 <body class="app-body" data-page="<?= e($active) ?>">
   <canvas id="corridorLiveBg" class="live-bg-canvas" aria-hidden="true"></canvas>
@@ -62,11 +53,11 @@ function render_head(string $title, string $active, string $searchQ = ''): void
             <span class="brand-sep" aria-hidden="true"></span>
             <span class="brand-name">Pinjam TI</span>
           </div>
-          <div class="brand-sub">Divre III Palembang</div>
+          <div class="brand-sub">PT KAI Divre III Palembang</div>
         </a>
 
         <div class="nav-group">
-          <div class="nav-label">Navigasi</div>
+          <div class="nav-label">Menu</div>
           <nav class="nav-list" aria-label="Menu utama">
             <?php foreach ($nav as $item): ?>
               <a class="nav-item <?= $active === $item['key'] ? 'active' : '' ?>" href="<?= e($item['href']) ?>">
@@ -78,19 +69,6 @@ function render_head(string $title, string $active, string $searchQ = ''): void
               </a>
             <?php endforeach; ?>
           </nav>
-        </div>
-
-        <div class="nav-group corridor-group">
-          <div class="nav-label">Koridor Divre III</div>
-          <ul class="corridor-track" aria-label="Stasiun wilayah Divre III">
-            <?php foreach ($stations as $st): ?>
-              <li class="corridor-node <?= $st['active'] ? 'is-live' : '' ?>">
-                <span class="node-rail" aria-hidden="true"><span class="node-dot"></span></span>
-                <span class="node-code mono"><?= e($st['code']) ?></span>
-                <span class="node-name"><?= e($st['name']) ?></span>
-              </li>
-            <?php endforeach; ?>
-          </ul>
         </div>
 
         <div class="sidebar-foot">
@@ -124,7 +102,7 @@ function render_head(string $title, string $active, string $searchQ = ''): void
 
         <div class="topbar-right">
           <div class="live-clock mono">
-            <span class="signal-dot" aria-hidden="true"></span>
+            <span class="signal-dot is-live-pulse" aria-hidden="true"></span>
             <span><?= e(fmt_date(date('Y-m-d'))) ?></span>
             <span class="clock-sep" aria-hidden="true">·</span>
             <span id="liveWibClock"><?= e(date('H:i')) ?> WIB</span>
@@ -140,7 +118,7 @@ function render_head(string $title, string $active, string $searchQ = ''): void
         <?php if ($f): ?>
           <div class="alert alert-<?= e($f['type']) ?>" role="status">
             <span><?= e($f['msg']) ?></span>
-            <button type="button" class="alert-close" onclick="this.parentElement.remove()" aria-label="Tutup">&times;</button>
+            <button type="button" class="alert-close" onclick="dismissAlert(this.parentElement)" aria-label="Tutup">&times;</button>
           </div>
         <?php endif; ?>
 <?php
@@ -174,8 +152,8 @@ function render_foot(): void
       </main>
     </div>
   </div>
-  <script src="assets/js/live-bg.js?v=5"></script>
-  <script src="assets/js/app.js?v=5"></script>
+  <script src="assets/js/live-bg.js?v=6"></script>
+  <script src="assets/js/app.js?v=6"></script>
 </body>
 </html>
 <?php
