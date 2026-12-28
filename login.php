@@ -10,7 +10,7 @@ $error = '';
 $emailVal = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!check_csrf()) {
-        $error = 'Sesi formulir tidak valid. Silakan muat ulang halaman.';
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.';
     } else {
         $emailVal = trim((string)($_POST['email'] ?? ''));
         $pw = (string)($_POST['password'] ?? '');
@@ -29,111 +29,127 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Email atau kata sandi tidak sesuai.';
     }
 }
+
+$jenisCount = 8;
+$unitCount = 26;
+try {
+    $stat = db()->query('SELECT COUNT(*) AS jenis, COALESCE(SUM(total_stock), 0) AS total FROM devices')->fetch();
+    if ($stat) {
+        $jenisCount = (int)$stat['jenis'];
+        $unitCount = (int)$stat['total'];
+    }
+} catch (Throwable $e) {
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Masuk - Pinjam TI PT KAI Divre III Palembang</title>
+  <title>Masuk | Pinjam TI KAI Divre III</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=2">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css?v=4">
 </head>
 <body class="login-page">
-  <section class="login-hero">
-    <div class="login-hero-inner">
-      <div class="login-brand-row">
-        <span class="login-kai-box"><?= kai_logo_svg(28) ?></span>
-        <span class="login-app-name">Pinjam TI</span>
+  <section class="login-scene">
+    <canvas id="loginGlyphCanvas" class="login-canvas" data-source="assets/img/hero-train.jpg" aria-hidden="true"></canvas>
+
+    <div class="login-scene-top">
+      <div class="brand-mark">
+        <?= kai_logo_svg(24, 'dark') ?>
+        <span class="brand-sep" aria-hidden="true"></span>
+        <span class="brand-name">Pinjam TI</span>
       </div>
     </div>
 
-    <div class="login-hero-inner">
-      <span class="login-kicker">PT Kereta Api Indonesia (Persero) &bull; Divre III Palembang</span>
-      <h1>Sistem Peminjaman &amp; Pengembalian Perangkat TI</h1>
-      <p>Kelola peminjaman laptop operasional, proyektor, modem, scanner boarding, dan aksesoris TI secara transparan, cepat, dan tercatat otomatis.</p>
+    <div class="login-scene-copy">
+      <h1>Peminjaman perangkat TI Divre III Palembang</h1>
+      <p>Pencatatan stok, persetujuan pinjam, dan bukti serah terima perangkat kerja di lingkungan PT Kereta Api Indonesia Divre III Palembang.</p>
 
-      <div class="login-highlights">
-        <div class="login-hl-item">
-          <strong>Stok Real-time</strong>
-          <span>Pantau unit tersedia di tiap lokasi Divre III</span>
+      <div class="login-facts">
+        <div>
+          <div class="login-fact-val mono"><?= $unitCount ?></div>
+          <div class="login-fact-lbl">Unit terdaftar</div>
         </div>
-        <div class="login-hl-item">
-          <strong>Persetujuan Cepat</strong>
-          <span>Alur persetujuan &amp; deteksi keterlambatan</span>
+        <div>
+          <div class="login-fact-val mono"><?= $jenisCount ?></div>
+          <div class="login-fact-lbl">Jenis perangkat</div>
         </div>
-        <div class="login-hl-item">
-          <strong>Bukti PDF Resmi</strong>
-          <span>Cetak formulir serah terima ber-kop PT KAI</span>
+        <div>
+          <div class="login-fact-val mono">6</div>
+          <div class="login-fact-lbl">Stasiun koridor</div>
         </div>
       </div>
     </div>
 
-    <div class="login-corridor-bar">
-      <?= ui_icon('train', 'ico-sm') ?>
-      <span>Koridor Divre III:</span>
-      <span>PLG</span> &rarr; <span>KPT</span> &rarr; <span>PBM</span> &rarr; <span>ME</span> &rarr; <span>LT</span> &rarr; <span>LLG</span>
+    <div class="login-scene-foot mono">
+      <span>Koridor operasional Divre III Palembang</span>
+      <span id="liveWibClock"><?= e(date('H:i')) ?> WIB</span>
     </div>
   </section>
 
   <main class="login-panel">
     <div class="login-box">
-      <h2>Selamat Datang</h2>
-      <p class="sub">Masuk menggunakan akun dinas PT KAI Divre III Palembang untuk melanjutkan.</p>
+      <h2>Masuk</h2>
+      <p class="sub">Gunakan akun dinas PT KAI Divre III Palembang</p>
 
       <?php if ($error): ?>
-        <div class="alert alert-error"><?= e($error) ?></div>
+        <div class="alert alert-error" role="alert">
+          <span><?= e($error) ?></span>
+        </div>
       <?php endif; ?>
 
       <form method="post" action="login.php">
         <?= csrf_field() ?>
         <div class="form-group">
-          <label for="email">Email Dinas</label>
+          <label for="email">Email dinas</label>
           <div class="input-icon-group">
-            <span class="lead-ico"><?= ui_icon('mail', 'ico-sm') ?></span>
+            <span class="lead-ico"><?= ui_icon('mail', 'ico') ?></span>
             <input type="email" id="email" name="email" value="<?= e($emailVal) ?>" class="form-control" placeholder="nama@kai.id" required>
           </div>
         </div>
 
         <div class="form-group">
-          <label for="password">Kata Sandi</label>
+          <label for="password">Kata sandi</label>
           <div class="input-icon-group">
-            <span class="lead-ico"><?= ui_icon('lock', 'ico-sm') ?></span>
-            <input type="password" id="password" name="password" class="form-control" placeholder="Masukkan kata sandi" required>
+            <span class="lead-ico"><?= ui_icon('lock', 'ico') ?></span>
+            <input type="password" id="password" name="password" class="form-control" placeholder="Kata sandi" required>
             <button type="button" class="eye-btn" id="pwEyeBtn" aria-label="Tampilkan kata sandi">
-              <?= ui_icon('eye', 'ico-sm') ?>
+              <?= ui_icon('eye', 'ico') ?>
             </button>
           </div>
         </div>
 
-        <button type="submit" class="btn-cta" style="width:100%;height:42px;margin-top:6px;">
-          <span>Masuk ke Pinjam TI</span>
-          <?= ui_icon('arrow-right', 'ico-sm') ?>
+        <button type="submit" class="btn-primary btn-lg" style="width:100%;">
+          <span>Masuk</span>
+          <?= ui_icon('arrow-right', 'ico') ?>
         </button>
       </form>
 
-      <div style="margin-top:24px;padding-top:18px;border-top:1px solid var(--border);">
-        <div style="font-size:12px;font-weight:700;color:var(--muted);">Akun Demo Siap Pakai (klik untuk isi otomatis)</div>
+      <div class="demo-section">
+        <div class="demo-label">Akun uji coba</div>
         <div class="demo-cards">
-          <button type="button" class="demo-card-btn" onclick="fillDemo('pegawai@kai.id','pegawai123')">
-            <strong>Pegawai</strong>
-            <span>pegawai@kai.id</span>
+          <button type="button" class="demo-btn" onclick="fillDemo('pegawai@kai.id','pegawai123')">
+            <span class="demo-btn-role">Pegawai</span>
+            <span class="demo-btn-mail mono">pegawai@kai.id</span>
           </button>
-          <button type="button" class="demo-card-btn" onclick="fillDemo('admin@kai.id','admin123')">
-            <strong>Admin TI</strong>
-            <span>admin@kai.id</span>
+          <button type="button" class="demo-btn" onclick="fillDemo('admin@kai.id','admin123')">
+            <span class="demo-btn-role">Admin TI</span>
+            <span class="demo-btn-mail mono">admin@kai.id</span>
           </button>
         </div>
       </div>
 
-      <div style="margin-top:22px;font-size:11.5px;color:var(--muted);text-align:center;">
-        Unit Sistem Informasi &bull; PT KAI (Persero) Divre III Palembang
+      <div class="login-unit-foot">
+        Unit Sistem Informasi, PT KAI (Persero) Divre III Palembang
       </div>
     </div>
   </main>
 
+  <script src="assets/js/live-bg.js?v=4"></script>
+  <script src="assets/js/app.js?v=4"></script>
   <script>
     const pw = document.getElementById('password');
     document.getElementById('pwEyeBtn').addEventListener('click', () => {

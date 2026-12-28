@@ -39,36 +39,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $pdo->prepare('INSERT INTO loans (loan_code, user_id, device_id, qty, borrow_date, due_date, purpose, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         ->execute([$code, $u['id'], $devId, $qty, $bDate, $dDate, $purpose, 'menunggu']);
 
-    flash('success', "Pengajuan {$code} berhasil dikirim dan menunggu persetujuan Admin TI.");
+    flash('success', "Pengajuan {$code} terkirim dan menunggu persetujuan Admin TI.");
     redirect('peminjaman.php');
 }
 
-render_head('Ajukan Pinjam', 'ajukan');
-render_hero(
-    'Formulir Pengajuan',
-    'Ajukan Peminjaman Perangkat TI',
-    'Pilih perangkat dari inventaris tersedia, tentukan durasi pinjam, dan tuliskan keperluan dinas Anda.'
+render_head('Ajukan pinjam', 'ajukan');
+render_page_head(
+    'Ajukan peminjaman',
+    'Pilih perangkat yang tersedia, isi jumlah unit, dan tentukan tanggal pengembalian'
 );
 ?>
 
-<div class="form-layout-2">
+<div class="form-split">
   <section class="card">
     <div class="card-head">
       <div>
-        <h2 class="card-title">Detail Pengajuan Peminjaman</h2>
-        <p class="card-sub">Pengajuan akan diteruskan langsung ke Admin TI Divre III Palembang</p>
+        <h2 class="card-title">Detail pengajuan</h2>
+        <p class="card-sub">Permintaan dikirim ke Admin TI Divre III Palembang untuk disetujui</p>
       </div>
     </div>
 
     <form method="post" action="ajukan.php">
       <?= csrf_field() ?>
       <div class="form-group">
-        <label for="ajukanDeviceSelect">Perangkat TI yang Dipinjam</label>
+        <label for="ajukanDeviceSelect">Perangkat TI</label>
         <select name="device_id" id="ajukanDeviceSelect" class="form-control" required>
-          <option value="">-- Pilih perangkat tersedia --</option>
+          <option value="">Pilih perangkat</option>
           <?php foreach ($devices as $d): ?>
             <option value="<?= (int)$d['id'] ?>" <?= $selectedId === (int)$d['id'] ? 'selected' : '' ?>>
-              <?= e($d['code']) ?> &mdash; <?= e($d['name']) ?> (<?= (int)$d['available_stock'] ?> unit tersedia)
+              <?= e($d['code']) ?> · <?= e($d['name']) ?> (<?= (int)$d['available_stock'] ?> tersedia)
             </option>
           <?php endforeach; ?>
         </select>
@@ -76,54 +75,55 @@ render_hero(
 
       <div class="form-grid">
         <div class="form-group">
-          <label for="ajukanQtyInput">Jumlah Unit</label>
-          <input type="number" id="ajukanQtyInput" name="qty" class="form-control" min="1" value="1" required>
+          <label for="ajukanQtyInput">Jumlah unit</label>
+          <input type="number" id="ajukanQtyInput" name="qty" class="form-control mono" min="1" value="1" required>
         </div>
         <div class="form-group">
-          <label>Unit Kerja Peminjam</label>
-          <input type="text" class="form-control" value="<?= e($u['unit_kerja']) ?>" readonly style="background:var(--bg);color:var(--text-2);">
+          <label for="unitKerjaField">Unit kerja peminjam</label>
+          <input type="text" id="unitKerjaField" class="form-control" value="<?= e($u['unit_kerja']) ?>" readonly>
         </div>
         <div class="form-group">
-          <label for="borrowDate">Tanggal Pinjam</label>
-          <input type="date" id="borrowDate" name="borrow_date" class="form-control" value="<?= date('Y-m-d') ?>" required>
+          <label for="borrowDate">Tanggal pinjam</label>
+          <input type="date" id="borrowDate" name="borrow_date" class="form-control mono" value="<?= date('Y-m-d') ?>" required>
         </div>
         <div class="form-group">
-          <label for="dueDate">Rencana Tanggal Kembali</label>
-          <input type="date" id="dueDate" name="due_date" class="form-control" value="<?= date('Y-m-d', strtotime('+3 days')) ?>" required>
+          <label for="dueDate">Rencana kembali</label>
+          <input type="date" id="dueDate" name="due_date" class="form-control mono" value="<?= date('Y-m-d', strtotime('+3 days')) ?>" required>
         </div>
       </div>
 
       <div class="form-group">
-        <label for="purposeInput">Keperluan Dinas / Lokasi Penggunaan</label>
-        <textarea id="purposeInput" name="purpose" rows="4" class="form-control" placeholder="Contoh: Rapat koordinasi operasional angkutan di Stasiun Prabumulih..." required></textarea>
+        <label for="purposeInput">Keperluan dinas dan lokasi penggunaan</label>
+        <textarea id="purposeInput" name="purpose" rows="4" class="form-control" placeholder="Contoh: Rapat koordinasi operasional di Stasiun Prabumulih" required></textarea>
       </div>
 
-      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
-        <a href="katalog.php" class="btn-outline">Batal</a>
-        <button type="submit" class="btn-cta">
-          <span>Kirim Pengajuan</span>
-          <?= ui_icon('arrow-right', 'ico-sm') ?>
+      <div class="form-foot">
+        <a href="katalog.php" class="btn-secondary">Batal</a>
+        <button type="submit" class="btn-primary">
+          <span>Kirim pengajuan</span>
+          <?= ui_icon('arrow-right', 'ico') ?>
         </button>
       </div>
     </form>
   </section>
 
-  <div style="display:flex;flex-direction:column;gap:16px;">
-    <section class="preview-device-box">
-      <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:var(--kai-navy);margin-bottom:10px;">
-        <?= ui_icon('box', 'ico-sm') ?>
-        <span>Pratinjau Perangkat Dipilih</span>
+  <div class="form-stack">
+    <section class="card">
+      <div class="card-head" style="margin-bottom:12px;">
+        <h2 class="card-title">Pratinjau perangkat</h2>
       </div>
       <div id="devicePreviewBox"></div>
     </section>
 
-    <section class="card" style="margin-bottom:0;">
-      <div style="font-size:14px;font-weight:800;color:var(--kai-navy);margin-bottom:10px;">Ketentuan Peminjaman TI</div>
-      <ul style="margin:0;padding-left:18px;font-size:12.5px;color:var(--text-2);line-height:1.75;">
-        <li>Pengambilan unit dilakukan setelah status disetujui oleh Admin TI.</li>
-        <li>Peminjam wajib menjaga kelengkapan aksesoris (charger, kabel, tas).</li>
-        <li>Pengembalian melebihi batas tanggal akan otomatis ditandai <strong>Terlambat</strong>.</li>
-        <li>Bukti serah terima resmi dapat dicetak dalam format <strong>PDF</strong> di menu Data Peminjaman.</li>
+    <section class="card">
+      <div class="card-head" style="margin-bottom:12px;">
+        <h2 class="card-title">Ketentuan peminjaman</h2>
+      </div>
+      <ul class="rules-list">
+        <li>Pengambilan perangkat dilakukan setelah status disetujui Admin TI.</li>
+        <li>Peminjam bertanggung jawab atas kelengkapan aksesori seperti pengisi daya, kabel, dan tas.</li>
+        <li>Unit yang melewati tanggal rencana kembali akan ditandai terlambat secara otomatis.</li>
+        <li>Berita acara serah terima dapat dicetak sebagai PDF melalui halaman Data peminjaman.</li>
       </ul>
     </section>
   </div>
