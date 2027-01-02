@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/includes/layout.php';
+require_once __DIR__ . '/includes/gsheet.php';
 $u = require_login();
 $pdo = db();
 
@@ -23,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($loan) {
         if ($act === 'cancel' && $loan['status'] === 'menunggu' && ((int)$loan['user_id'] === (int)$u['id'] || $u['role'] === 'admin')) {
             $pdo->prepare('DELETE FROM loans WHERE id = ?')->execute([$id]);
+            sync_loan_to_gsheet($id, 'delete', (string)$loan['loan_code']);
             flash('success', "Pengajuan {$loan['loan_code']} dibatalkan");
         } elseif ($u['role'] === 'admin') {
             if ($act === 'approve' && $loan['status'] === 'menunggu') {
@@ -37,6 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->prepare('UPDATE devices SET available_stock = available_stock - ? WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
                         $pdo->prepare("UPDATE loans SET status = 'disetujui', admin_note = ? WHERE id = ?")->execute([$note !== '' ? $note : 'Disetujui dan diserahkan oleh Admin TI', $id]);
                         $pdo->commit();
+                        sync_loan_to_gsheet($id, 'upsert');
                         flash('success', "Peminjaman {$loan['loan_code']} disetujui dan stok diperbarui");
                     } catch (Throwable $ex) {
                         $pdo->rollBack();
@@ -45,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } elseif ($act === 'reject' && $loan['status'] === 'menunggu') {
                 $pdo->prepare("UPDATE loans SET status = 'ditolak', admin_note = ? WHERE id = ?")->execute([$note !== '' ? $note : 'Pengajuan tidak disetujui Admin TI', $id]);
+                sync_loan_to_gsheet($id, 'upsert');
                 flash('success', "Peminjaman {$loan['loan_code']} ditolak");
             } elseif ($act === 'return' && $loan['status'] === 'disetujui') {
                 $photoAfter = null;
@@ -69,6 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $id]);
                     }
                     $pdo->commit();
+                    sync_loan_to_gsheet($id, 'upsert');
                     $msg = "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan";
                     if ($photoAfter !== null) {
                         $msg .= ' (dengan foto kondisi sesudah dipinjam)';
@@ -171,11 +176,6 @@ $calcDueDiff = static function (array $loan) use ($todayDate): ?int {
 };
 
 $colCount = $u['role'] === 'admin' ? 9 : 8;
-$exportParams = ['status' => $tab];
-if ($q !== '') {
-    $exportParams['q'] = $q;
-}
-$excelHref = 'export_excel.php?' . http_build_query($exportParams);
 
 render_head('Data peminjaman', 'peminjaman', $q);
 render_page_head(
@@ -184,7 +184,6 @@ render_page_head(
         ? 'Persetujuan pengajuan dan pencatatan pengembalian unit TI Divre III'
         : 'Pantau status pengajuan dan unduh berita acara peminjaman Anda',
     (int)($cnts['semua'] ?? 0) . ' transaksi',
-    '<a href="' . e($excelHref) . '" class="btn-secondary">' . ui_icon('download', 'ico') . '<span>Ekspor Excel</span></a>' .
     '<a href="ajukan.php" class="btn-primary">' . ui_icon('plus', 'ico') . '<span>Ajukan pinjam</span></a>'
 );
 ?>

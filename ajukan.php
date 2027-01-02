@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/includes/layout.php';
+require_once __DIR__ . '/includes/gsheet.php';
 $u = require_login();
 $pdo = db();
 
@@ -67,6 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $pdo->prepare('INSERT INTO loans (loan_code, user_id, device_id, qty, borrow_date, due_date, purpose, status, photo_before) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         ->execute([$code, $u['id'], $devId, $qty, $bDate, $dDate, $purpose, 'menunggu', $photoBefore]);
+    sync_loan_to_gsheet((int)$pdo->lastInsertId(), 'upsert');
 
     $msg = "Pengajuan {$code} terkirim dan menunggu persetujuan Admin TI";
     if ($photoBefore !== null) {
