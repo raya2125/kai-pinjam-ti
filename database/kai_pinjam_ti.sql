@@ -48,7 +48,7 @@ CREATE TABLE `loans` (
   `due_date` DATE NOT NULL,
   `return_date` DATE DEFAULT NULL,
   `purpose` TEXT NOT NULL,
-  `status` ENUM('menunggu', 'disetujui', 'ditolak', 'dikembalikan') NOT NULL DEFAULT 'menunggu',
+  `status` ENUM('menunggu', 'disetujui', 'menunggu_konfirmasi', 'ditolak', 'dikembalikan') NOT NULL DEFAULT 'menunggu',
   `admin_note` VARCHAR(255) DEFAULT NULL,
   `photo_before` VARCHAR(255) DEFAULT NULL,
   `photo_after` VARCHAR(255) DEFAULT NULL,

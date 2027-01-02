@@ -187,6 +187,7 @@ function loan_badge(array $loan): array
     switch ($status) {
         case 'menunggu': return ['Menunggu', 'badge-warn'];
         case 'disetujui': return ['Dipinjam', 'badge-info'];
+        case 'menunggu_konfirmasi': return ['Menunggu konfirmasi', 'badge-warn'];
         case 'dikembalikan': return ['Dikembalikan', 'badge-ok'];
         case 'ditolak': return ['Ditolak', 'badge-err'];
         default: return [ucfirst($status), 'badge-muted'];

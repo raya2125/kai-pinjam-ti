@@ -40,6 +40,10 @@ function ensure_schema(PDO $pdo): void
         if ($hasAfter === false) {
             $pdo->exec("ALTER TABLE `loans` ADD COLUMN `photo_after` VARCHAR(255) DEFAULT NULL AFTER `photo_before`");
         }
+        $statusType = (string)($pdo->query("SHOW COLUMNS FROM loans LIKE 'status'")->fetch()['Type'] ?? '');
+        if ($statusType !== '' && strpos($statusType, 'menunggu_konfirmasi') === false) {
+            $pdo->exec("ALTER TABLE `loans` MODIFY COLUMN `status` ENUM('menunggu', 'disetujui', 'menunggu_konfirmasi', 'ditolak', 'dikembalikan') NOT NULL DEFAULT 'menunggu'");
+        }
         return;
     }
 

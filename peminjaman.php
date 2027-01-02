@@ -34,30 +34,68 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('error', $ex->getMessage());
                 redirect($returnTo);
             }
+            if ($u['role'] === 'admin') {
+                $pdo->beginTransaction();
+                try {
+                    $pdo->prepare('UPDATE devices SET available_stock = LEAST(total_stock, available_stock + ?) WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
+                    if ($photoAfter !== null) {
+                        if (!empty($loan['photo_after'])) {
+                            $oldPath = __DIR__ . DIRECTORY_SEPARATOR . ltrim(str_replace('/', DIRECTORY_SEPARATOR, (string)$loan['photo_after']), DIRECTORY_SEPARATOR);
+                            if (is_file($oldPath)) {
+                                @unlink($oldPath);
+                            }
+                        }
+                        $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ?, photo_after = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $photoAfter, $id]);
+                    } else {
+                        $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $id]);
+                    }
+                    $pdo->commit();
+                    sync_loan_to_gsheet($id, 'upsert');
+                    $msg = "Pengembalian {$loan['loan_code']} dikonfirmasi dan stok dikembalikan";
+                    if ($photoAfter !== null) {
+                        $msg .= ' (dengan foto kondisi sesudah dipinjam)';
+                    }
+                    flash('success', $msg);
+                } catch (Throwable $ex) {
+                    $pdo->rollBack();
+                    flash('error', 'Gagal mencatat pengembalian perangkat');
+                }
+            } else {
+                try {
+                    $reqNote = $note !== '' ? $note : 'Pegawai mengajukan pengembalian, menunggu konfirmasi Admin TI';
+                    if ($photoAfter !== null) {
+                        if (!empty($loan['photo_after'])) {
+                            $oldPath = __DIR__ . DIRECTORY_SEPARATOR . ltrim(str_replace('/', DIRECTORY_SEPARATOR, (string)$loan['photo_after']), DIRECTORY_SEPARATOR);
+                            if (is_file($oldPath)) {
+                                @unlink($oldPath);
+                            }
+                        }
+                        $pdo->prepare("UPDATE loans SET status = 'menunggu_konfirmasi', admin_note = ?, photo_after = ? WHERE id = ?")->execute([$reqNote, $photoAfter, $id]);
+                    } else {
+                        $pdo->prepare("UPDATE loans SET status = 'menunggu_konfirmasi', admin_note = ? WHERE id = ?")->execute([$reqNote, $id]);
+                    }
+                    sync_loan_to_gsheet($id, 'upsert');
+                    $msg = "Pengembalian {$loan['loan_code']} dikirim dan menunggu konfirmasi Admin TI";
+                    if ($photoAfter !== null) {
+                        $msg .= ' (dengan foto kondisi sesudah dipinjam)';
+                    }
+                    flash('success', $msg);
+                } catch (Throwable $ex) {
+                    flash('error', 'Gagal mengirim pengajuan pengembalian perangkat');
+                }
+            }
+        } elseif ($act === 'confirm_return' && $loan['status'] === 'menunggu_konfirmasi' && $u['role'] === 'admin') {
             $pdo->beginTransaction();
             try {
+                $finalNote = $note !== '' ? $note : (!empty($loan['admin_note']) ? (string)$loan['admin_note'] : 'Pengembalian dikonfirmasi Admin TI');
                 $pdo->prepare('UPDATE devices SET available_stock = LEAST(total_stock, available_stock + ?) WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
-                if ($photoAfter !== null) {
-                    if (!empty($loan['photo_after'])) {
-                        $oldPath = __DIR__ . DIRECTORY_SEPARATOR . ltrim(str_replace('/', DIRECTORY_SEPARATOR, (string)$loan['photo_after']), DIRECTORY_SEPARATOR);
-                        if (is_file($oldPath)) {
-                            @unlink($oldPath);
-                        }
-                    }
-                    $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ?, photo_after = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $photoAfter, $id]);
-                } else {
-                    $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $id]);
-                }
+                $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $finalNote, $id]);
                 $pdo->commit();
                 sync_loan_to_gsheet($id, 'upsert');
-                $msg = "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan";
-                if ($photoAfter !== null) {
-                    $msg .= ' (dengan foto kondisi sesudah dipinjam)';
-                }
-                flash('success', $msg);
+                flash('success', "Pengembalian {$loan['loan_code']} dikonfirmasi dan stok dikembalikan");
             } catch (Throwable $ex) {
                 $pdo->rollBack();
-                flash('error', 'Gagal mencatat pengembalian perangkat');
+                flash('error', 'Gagal mengkonfirmasi pengembalian perangkat');
             }
         } elseif ($u['role'] === 'admin') {
             if ($act === 'approve' && $loan['status'] === 'menunggu') {
@@ -316,6 +354,12 @@ render_page_head(
                       <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
                       <button name="action" value="approve" class="btn-primary btn-sm">Setujui</button>
                       <button name="action" value="reject" class="btn-danger btn-sm">Tolak</button>
+                    </form>
+                  <?php elseif ($u['role'] === 'admin' && $r['status'] === 'menunggu_konfirmasi'): ?>
+                    <form method="post" action="peminjaman.php" style="display:inline-flex;">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+                      <button name="action" value="confirm_return" class="btn-primary btn-sm">Konfirmasi kembali</button>
                     </form>
                   <?php elseif ($r['status'] === 'disetujui' && ($u['role'] === 'admin' || (int)$r['user_id'] === (int)$u['id'])): ?>
                     <button type="button" class="btn-primary btn-sm" onclick='openReturnModal(<?= $retPayload ?>)'>Mengembalikan</button>
