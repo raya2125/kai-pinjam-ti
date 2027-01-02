@@ -192,3 +192,40 @@ function loan_badge(array $loan): array
         default: return [ucfirst($status), 'badge-muted'];
     }
 }
+
+function save_condition_photo(?array $file, string $prefix = 'foto'): ?string
+{
+    if (!$file || empty($file['name']) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if (($file['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('Gagal mengunggah file foto.');
+    }
+    $maxBytes = 5 * 1024 * 1024;
+    if ((int)($file['size'] ?? 0) > $maxBytes) {
+        throw new RuntimeException('Ukuran foto melebihi batas maksimal 5 MB.');
+    }
+    $ext = strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
+    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+        throw new RuntimeException('Format foto harus JPG, PNG, atau WEBP.');
+    }
+    $tmp = (string)($file['tmp_name'] ?? '');
+    if ($tmp === '' || !is_uploaded_file($tmp) || @getimagesize($tmp) === false) {
+        throw new RuntimeException('File yang diunggah bukan gambar yang valid.');
+    }
+
+    $destDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'loans';
+    if (!is_dir($destDir)) {
+        mkdir($destDir, 0775, true);
+    }
+
+    $safePrefix = preg_replace('/[^a-zA-Z0-9_-]/', '', $prefix) ?: 'foto';
+    $filename = $safePrefix . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+    $target = $destDir . DIRECTORY_SEPARATOR . $filename;
+
+    if (!move_uploaded_file($tmp, $target)) {
+        throw new RuntimeException('Tidak dapat menyimpan file foto ke server.');
+    }
+
+    return 'uploads/loans/' . $filename;
+}

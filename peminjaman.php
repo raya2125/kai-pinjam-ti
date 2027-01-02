@@ -47,16 +47,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("UPDATE loans SET status = 'ditolak', admin_note = ? WHERE id = ?")->execute([$note !== '' ? $note : 'Pengajuan tidak disetujui Admin TI', $id]);
                 flash('success', "Peminjaman {$loan['loan_code']} ditolak");
             } elseif ($act === 'return' && $loan['status'] === 'disetujui') {
+                $photoAfter = null;
+                try {
+                    $photoAfter = save_condition_photo($_FILES['photo_after'] ?? null, 'sesudah');
+                } catch (Throwable $ex) {
+                    flash('error', $ex->getMessage());
+                    redirect($returnTo);
+                }
                 $pdo->beginTransaction();
                 try {
                     $pdo->prepare('UPDATE devices SET available_stock = LEAST(total_stock, available_stock + ?) WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
-                    $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $id]);
+                    if ($photoAfter !== null) {
+                        if (!empty($loan['photo_after'])) {
+                            $oldPath = __DIR__ . DIRECTORY_SEPARATOR . ltrim(str_replace('/', DIRECTORY_SEPARATOR, (string)$loan['photo_after']), DIRECTORY_SEPARATOR);
+                            if (is_file($oldPath)) {
+                                @unlink($oldPath);
+                            }
+                        }
+                        $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ?, photo_after = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $photoAfter, $id]);
+                    } else {
+                        $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $id]);
+                    }
                     $pdo->commit();
-                    flash('success', "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan");
+                    $msg = "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan";
+                    if ($photoAfter !== null) {
+                        $msg .= ' (dengan foto kondisi sesudah dipinjam)';
+                    }
+                    flash('success', $msg);
                 } catch (Throwable $ex) {
                     $pdo->rollBack();
                     flash('error', 'Gagal mencatat pengembalian perangkat');
                 }
+            }
+        }
+        if ($act === 'upload_photo' && ($u['role'] === 'admin' || (int)$loan['user_id'] === (int)$u['id'])) {
+            $phase = ($_POST['phase'] ?? '') === 'sesudah' ? 'sesudah' : 'sebelum';
+            $col = $phase === 'sesudah' ? 'photo_after' : 'photo_before';
+            try {
+                $path = save_condition_photo($_FILES['photo'] ?? null, $phase);
+                if ($path === null) {
+                    flash('error', 'Pilih file foto terlebih dahulu.');
+                } else {
+                    if (!empty($loan[$col])) {
+                        $oldPath = __DIR__ . DIRECTORY_SEPARATOR . ltrim(str_replace('/', DIRECTORY_SEPARATOR, (string)$loan[$col]), DIRECTORY_SEPARATOR);
+                        if (is_file($oldPath)) {
+                            @unlink($oldPath);
+                        }
+                    }
+                    $pdo->prepare("UPDATE loans SET {$col} = ? WHERE id = ?")->execute([$path, $id]);
+                    flash('success', "Foto kondisi {$phase} dipinjam untuk {$loan['loan_code']} berhasil diunggah.");
+                }
+            } catch (Throwable $ex) {
+                flash('error', $ex->getMessage());
             }
         }
     }
@@ -128,7 +170,7 @@ $calcDueDiff = static function (array $loan) use ($todayDate): ?int {
     return $diff->invert ? -(int)$diff->days : (int)$diff->days;
 };
 
-$colCount = $u['role'] === 'admin' ? 8 : 7;
+$colCount = $u['role'] === 'admin' ? 9 : 8;
 
 render_head('Data peminjaman', 'peminjaman', $q);
 render_page_head(
@@ -180,6 +222,7 @@ render_page_head(
           <th class="num-col">Jumlah</th>
           <th>Pinjam</th>
           <th>Kembali</th>
+          <th>Foto kondisi</th>
           <th>Status</th>
           <th>Aksi</th>
         </tr>
@@ -234,6 +277,28 @@ render_page_head(
                   <div class="cell-sub">Batas kembali</div>
                 <?php endif; ?>
               </td>
+              <td>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <?php if (!empty($r['photo_before'])): ?>
+                    <img src="<?= e($r['photo_before']) ?>" alt="Foto sebelum" title="Sebelum dipinjam — klik untuk perbesar"
+                         style="width:36px;height:36px;border-radius:6px;object-fit:cover;border:1px solid var(--border);cursor:zoom-in;"
+                         onclick="openPhotoLightbox('<?= e($r['photo_before']) ?>', 'Sebelum dipinjam — <?= e($r['loan_code']) ?>')">
+                  <?php else: ?>
+                    <button type="button" class="btn-secondary btn-sm" style="height:36px;padding:0 7px;font-size:11px;opacity:.8;"
+                            title="Unggah foto sebelum dipinjam"
+                            onclick="openUploadPhotoModal(<?= (int)$r['id'] ?>, '<?= e($r['loan_code']) ?>', 'sebelum')">+ Awal</button>
+                  <?php endif; ?>
+                  <?php if (!empty($r['photo_after'])): ?>
+                    <img src="<?= e($r['photo_after']) ?>" alt="Foto sesudah" title="Sesudah dipinjam — klik untuk perbesar"
+                         style="width:36px;height:36px;border-radius:6px;object-fit:cover;border:1px solid var(--border);cursor:zoom-in;"
+                         onclick="openPhotoLightbox('<?= e($r['photo_after']) ?>', 'Sesudah dipinjam — <?= e($r['loan_code']) ?>')">
+                  <?php else: ?>
+                    <button type="button" class="btn-secondary btn-sm" style="height:36px;padding:0 7px;font-size:11px;opacity:.8;"
+                            title="Unggah foto sesudah dipinjam"
+                            onclick="openUploadPhotoModal(<?= (int)$r['id'] ?>, '<?= e($r['loan_code']) ?>', 'sesudah')">+ Akhir</button>
+                  <?php endif; ?>
+                </div>
+              </td>
               <td><span class="badge <?= $cls ?>"><span class="badge-dot"></span><?= e($lbl) ?></span></td>
               <td>
                 <div class="action-group">
@@ -276,7 +341,7 @@ render_page_head(
       <h3 id="returnModalTitle">Konfirmasi pengembalian</h3>
       <button type="button" class="modal-close" onclick="closeModal('returnModal')" aria-label="Tutup">&times;</button>
     </div>
-    <form method="post" action="peminjaman.php">
+    <form method="post" action="peminjaman.php" enctype="multipart/form-data">
       <?= csrf_field() ?>
       <input type="hidden" name="action" value="return">
       <input type="hidden" name="id" id="retLoanId" value="">
@@ -300,6 +365,14 @@ render_page_head(
         </div>
       </div>
 
+      <div class="form-group">
+        <label for="retPhotoAfter">Foto kondisi sesudah dipinjam <span style="color:var(--text-muted);font-weight:400;">(opsional, maks. 5 MB)</span></label>
+        <input type="file" id="retPhotoAfter" name="photo_after" accept=".jpg,.jpeg,.png,.webp,image/*" class="form-control" onchange="previewReturnPhoto(this, 'retPhotoPreview')">
+        <div id="retPhotoPreview" style="margin-top:8px;display:none;">
+          <img src="" alt="Pratinjau foto sesudah" style="max-height:120px;border-radius:8px;border:1px solid var(--border);object-fit:cover;">
+        </div>
+      </div>
+
       <div class="form-foot">
         <button type="button" class="btn-secondary" onclick="closeModal('returnModal')">Batal</button>
         <button type="submit" class="btn-primary">Konfirmasi kembali</button>
@@ -308,5 +381,81 @@ render_page_head(
   </div>
 </div>
 <?php endif; ?>
+
+<div class="modal-backdrop" id="uploadPhotoModal" aria-hidden="true">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="uploadPhotoTitle">
+    <div class="modal-head">
+      <h3 id="uploadPhotoTitle">Unggah foto kondisi barang</h3>
+      <button type="button" class="modal-close" onclick="closeModal('uploadPhotoModal')" aria-label="Tutup">&times;</button>
+    </div>
+    <form method="post" action="peminjaman.php" enctype="multipart/form-data">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="upload_photo">
+      <input type="hidden" name="id" id="upLoanId" value="">
+      <input type="hidden" name="phase" id="upPhase" value="sebelum">
+      <div class="form-group">
+        <label for="upPhotoInput">Pilih foto kondisi <span id="upPhaseLabel">sebelum dipinjam</span> (JPG/PNG/WEBP, maks. 5 MB)</label>
+        <input type="file" id="upPhotoInput" name="photo" accept=".jpg,.jpeg,.png,.webp,image/*" class="form-control" required onchange="previewReturnPhoto(this, 'upPhotoPreview')">
+        <div id="upPhotoPreview" style="margin-top:10px;display:none;">
+          <img src="" alt="Pratinjau" style="max-height:160px;border-radius:8px;border:1px solid var(--border);object-fit:cover;">
+        </div>
+      </div>
+      <div class="form-foot">
+        <button type="button" class="btn-secondary" onclick="closeModal('uploadPhotoModal')">Batal</button>
+        <button type="submit" class="btn-primary">Unggah foto</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="photoLightbox" onclick="if (event.target === this) closePhotoLightbox();" style="position:fixed;inset:0;background:rgba(9,11,16,.88);display:none;align-items:center;justify-content:center;padding:24px;z-index:9999;">
+  <button type="button" onclick="closePhotoLightbox()" aria-label="Tutup" style="position:fixed;top:18px;right:22px;width:38px;height:38px;border:none;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:24px;line-height:1;cursor:pointer;">&times;</button>
+  <div style="text-align:center;max-width:92vw;max-height:90vh;">
+    <img id="photoLightboxImg" src="" alt="Foto kondisi" style="max-width:92vw;max-height:82vh;border-radius:10px;box-shadow:0 20px 50px rgba(0,0,0,.5);">
+    <div id="photoLightboxCap" style="margin-top:10px;color:#e2e8f0;font-size:13px;"></div>
+  </div>
+</div>
+
+<script>
+  function previewReturnPhoto(input, previewId) {
+    const wrap = document.getElementById(previewId);
+    if (!wrap) return;
+    const img = wrap.querySelector('img');
+    if (input.files && input.files[0]) {
+      const url = URL.createObjectURL(input.files[0]);
+      img.src = url;
+      img.onload = () => URL.revokeObjectURL(url);
+      wrap.style.display = 'block';
+    } else {
+      img.src = '';
+      wrap.style.display = 'none';
+    }
+  }
+  function openUploadPhotoModal(id, code, phase) {
+    document.getElementById('upLoanId').value = id;
+    document.getElementById('upPhase').value = phase;
+    document.getElementById('uploadPhotoTitle').textContent = 'Unggah foto (' + code + ')';
+    document.getElementById('upPhaseLabel').textContent = phase === 'sesudah' ? 'sesudah dipinjam' : 'sebelum dipinjam';
+    const inp = document.getElementById('upPhotoInput');
+    if (inp) inp.value = '';
+    const prev = document.getElementById('upPhotoPreview');
+    if (prev) prev.style.display = 'none';
+    openModal('uploadPhotoModal');
+  }
+  function openPhotoLightbox(src, caption) {
+    const box = document.getElementById('photoLightbox');
+    document.getElementById('photoLightboxImg').src = src;
+    document.getElementById('photoLightboxCap').textContent = caption || '';
+    box.style.display = 'flex';
+  }
+  function closePhotoLightbox() {
+    const box = document.getElementById('photoLightbox');
+    box.style.display = 'none';
+    document.getElementById('photoLightboxImg').src = '';
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closePhotoLightbox();
+  });
+</script>
 
 <?php render_foot();

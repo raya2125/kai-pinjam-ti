@@ -32,6 +32,14 @@ function ensure_schema(PDO $pdo): void
 
     $exists = $pdo->query("SHOW TABLES LIKE 'loans'")->fetchColumn();
     if ($exists !== false) {
+        $hasBefore = $pdo->query("SHOW COLUMNS FROM loans LIKE 'photo_before'")->fetchColumn();
+        if ($hasBefore === false) {
+            $pdo->exec("ALTER TABLE `loans` ADD COLUMN `photo_before` VARCHAR(255) DEFAULT NULL AFTER `admin_note`");
+        }
+        $hasAfter = $pdo->query("SHOW COLUMNS FROM loans LIKE 'photo_after'")->fetchColumn();
+        if ($hasAfter === false) {
+            $pdo->exec("ALTER TABLE `loans` ADD COLUMN `photo_after` VARCHAR(255) DEFAULT NULL AFTER `photo_before`");
+        }
         return;
     }
 

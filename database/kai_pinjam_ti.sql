@@ -50,6 +50,8 @@ CREATE TABLE `loans` (
   `purpose` TEXT NOT NULL,
   `status` ENUM('menunggu', 'disetujui', 'ditolak', 'dikembalikan') NOT NULL DEFAULT 'menunggu',
   `admin_note` VARCHAR(255) DEFAULT NULL,
+  `photo_before` VARCHAR(255) DEFAULT NULL,
+  `photo_after` VARCHAR(255) DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),

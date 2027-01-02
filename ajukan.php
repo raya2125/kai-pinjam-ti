@@ -58,10 +58,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $next = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) + 1 FROM loans')->fetchColumn();
     $code = sprintf('PIN-%s-%04d', date('Y'), $next);
-    $pdo->prepare('INSERT INTO loans (loan_code, user_id, device_id, qty, borrow_date, due_date, purpose, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        ->execute([$code, $u['id'], $devId, $qty, $bDate, $dDate, $purpose, 'menunggu']);
+    $photoBefore = null;
+    try {
+        $photoBefore = save_condition_photo($_FILES['photo_before'] ?? null, 'sebelum');
+    } catch (Throwable $ex) {
+        flash('error', $ex->getMessage());
+        redirect($backUrl);
+    }
+    $pdo->prepare('INSERT INTO loans (loan_code, user_id, device_id, qty, borrow_date, due_date, purpose, status, photo_before) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        ->execute([$code, $u['id'], $devId, $qty, $bDate, $dDate, $purpose, 'menunggu', $photoBefore]);
 
-    flash('success', "Pengajuan {$code} terkirim dan menunggu persetujuan Admin TI");
+    $msg = "Pengajuan {$code} terkirim dan menunggu persetujuan Admin TI";
+    if ($photoBefore !== null) {
+        $msg .= ' (dengan foto kondisi sebelum dipinjam)';
+    }
+    flash('success', $msg);
     redirect('peminjaman.php');
 }
 
@@ -99,7 +110,7 @@ render_page_head(
         </div>
       </div>
     <?php else: ?>
-      <form method="post" action="ajukan.php" id="ajukanForm">
+      <form method="post" action="ajukan.php" id="ajukanForm" enctype="multipart/form-data">
         <?= csrf_field() ?>
         <div class="form-error" id="ajukanFormError" role="alert" hidden></div>
 
@@ -161,6 +172,14 @@ render_page_head(
           </div>
         </div>
 
+        <div class="form-group">
+          <label for="photoBeforeInput">Foto kondisi sebelum dipinjam <span style="color:var(--text-muted);font-weight:400;">(opsional, JPG/PNG/WEBP, maks. 5 MB)</span></label>
+          <input type="file" id="photoBeforeInput" name="photo_before" accept=".jpg,.jpeg,.png,.webp,image/*" class="form-control" onchange="previewPhotoInput(this, 'photoBeforePreview')">
+          <div id="photoBeforePreview" style="margin-top:10px;display:none;">
+            <img src="" alt="Pratinjau foto sebelum" style="max-height:140px;border-radius:8px;border:1px solid var(--border);object-fit:cover;">
+          </div>
+        </div>
+
         <div class="form-foot">
           <a href="katalog.php" class="btn-secondary">Batal</a>
           <button type="submit" class="btn-primary">
@@ -208,5 +227,19 @@ render_page_head(
           'condition_note' => $d['condition_note'],
       ];
   }, $devices), JSON_UNESCAPED_UNICODE) ?>;
+  function previewPhotoInput(input, previewId) {
+    const wrap = document.getElementById(previewId);
+    if (!wrap) return;
+    const img = wrap.querySelector('img');
+    if (input.files && input.files[0]) {
+      const url = URL.createObjectURL(input.files[0]);
+      img.src = url;
+      img.onload = () => URL.revokeObjectURL(url);
+      wrap.style.display = 'block';
+    } else {
+      img.src = '';
+      wrap.style.display = 'none';
+    }
+  }
 </script>
 <?php render_foot();
