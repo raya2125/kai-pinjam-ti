@@ -22,6 +22,8 @@ if (!$loan || ($u['role'] !== 'admin' && (int)$loan['user_id'] !== (int)$u['id']
 [$lbl] = loan_badge($loan);
 $ov = is_overdue($loan);
 $ovDays = overdue_days($loan);
+$isReturned = (($loan['status'] ?? '') === 'dikembalikan');
+$returnStatusText = $isReturned ? 'Sudah dikembalikan' : 'Belum dikembalikan';
 $statusText = ($ov && $ovDays > 0) ? "{$lbl} ({$ovDays} hari)" : $lbl;
 $verifyHash = strtoupper(substr(hash('sha256', $loan['loan_code'] . '|KAI-DIVRE3-TI'), 0, 8));
 
@@ -173,7 +175,14 @@ function render_code39_svg(string $value): string
       border-radius: 2px;
       background: #fff;
       flex-shrink: 0;
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .chk-box.is-checked {
+      background: #15803d;
+      border-color: #15803d;
+      color: #fff;
     }
     .verify-panel {
       display: flex;
@@ -254,19 +263,23 @@ function render_code39_svg(string $value): string
       <tr><th>Tanggal pinjam</th><td class="mono"><?= e(fmt_date($loan['borrow_date'])) ?></td></tr>
       <tr><th>Batas pengembalian</th><td class="mono"><?= e(fmt_date($loan['due_date'])) ?></td></tr>
       <tr><th>Tanggal kembali</th><td class="mono"><?= e(fmt_date($loan['return_date'])) ?></td></tr>
-      <tr><th>Status</th><td><?= e($statusText) ?></td></tr>
+      <tr><th>Status</th><td><?= e($statusText) ?> (<?= e($returnStatusText) ?>)</td></tr>
       <tr><th>Keperluan dinas</th><td><?= e($loan['purpose']) ?></td></tr>
       <tr><th>Catatan petugas TI</th><td><?= e($loan['admin_note'] ?: '-') ?></td></tr>
     </table>
 
     <div class="handover-grid">
+      <?php
+        $chkCls = $isReturned ? 'chk-box is-checked' : 'chk-box';
+        $chkSvg = $isReturned ? '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.2 4.9 8.6 9.5 3.6"/></svg>' : '';
+      ?>
       <div class="panel">
-        <div class="panel-title">Daftar periksa serah terima</div>
+        <div class="panel-title">Daftar periksa serah terima<?= $isReturned ? ' (Sudah dikembalikan)' : '' ?></div>
         <div class="check-grid">
-          <div class="check-item"><span class="chk-box" aria-hidden="true"></span><span>Unit utama</span></div>
-          <div class="check-item"><span class="chk-box" aria-hidden="true"></span><span>Charger / adaptor</span></div>
-          <div class="check-item"><span class="chk-box" aria-hidden="true"></span><span>Kabel &amp; tas</span></div>
-          <div class="check-item"><span class="chk-box" aria-hidden="true"></span><span>Kondisi fisik baik</span></div>
+          <div class="check-item"><span class="<?= $chkCls ?>" aria-hidden="true"><?= $chkSvg ?></span><span>Unit utama</span></div>
+          <div class="check-item"><span class="<?= $chkCls ?>" aria-hidden="true"><?= $chkSvg ?></span><span>Charger / adaptor</span></div>
+          <div class="check-item"><span class="<?= $chkCls ?>" aria-hidden="true"><?= $chkSvg ?></span><span>Kabel &amp; tas</span></div>
+          <div class="check-item"><span class="<?= $chkCls ?>" aria-hidden="true"><?= $chkSvg ?></span><span>Kondisi fisik baik</span></div>
         </div>
       </div>
 

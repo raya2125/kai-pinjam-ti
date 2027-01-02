@@ -300,7 +300,12 @@ render_page_head(
       <h2 class="card-title">Peminjaman terbaru</h2>
       <p class="card-sub">Proses persetujuan atau cetak bukti langsung dari transaksi terakhir</p>
     </div>
-    <a href="peminjaman.php" class="btn-secondary btn-sm">Lihat semua</a>
+    <div class="action-group">
+      <a href="export_excel.php" class="btn-secondary btn-sm">
+        <?= ui_icon('download', 'ico') ?><span>Ekspor Excel</span>
+      </a>
+      <a href="peminjaman.php" class="btn-secondary btn-sm">Lihat semua</a>
+    </div>
   </div>
   <div class="table-wrap">
     <table>
