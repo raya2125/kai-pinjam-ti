@@ -26,6 +26,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare('DELETE FROM loans WHERE id = ?')->execute([$id]);
             sync_loan_to_gsheet($id, 'delete', (string)$loan['loan_code']);
             flash('success', "Pengajuan {$loan['loan_code']} dibatalkan");
+        } elseif ($act === 'return' && $loan['status'] === 'disetujui' && ($u['role'] === 'admin' || (int)$loan['user_id'] === (int)$u['id'])) {
+            $photoAfter = null;
+            try {
+                $photoAfter = save_condition_photo($_FILES['photo_after'] ?? null, 'sesudah');
+            } catch (Throwable $ex) {
+                flash('error', $ex->getMessage());
+                redirect($returnTo);
+            }
+            $pdo->beginTransaction();
+            try {
+                $pdo->prepare('UPDATE devices SET available_stock = LEAST(total_stock, available_stock + ?) WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
+                if ($photoAfter !== null) {
+                    if (!empty($loan['photo_after'])) {
+                        $oldPath = __DIR__ . DIRECTORY_SEPARATOR . ltrim(str_replace('/', DIRECTORY_SEPARATOR, (string)$loan['photo_after']), DIRECTORY_SEPARATOR);
+                        if (is_file($oldPath)) {
+                            @unlink($oldPath);
+                        }
+                    }
+                    $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ?, photo_after = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $photoAfter, $id]);
+                } else {
+                    $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $id]);
+                }
+                $pdo->commit();
+                sync_loan_to_gsheet($id, 'upsert');
+                $msg = "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan";
+                if ($photoAfter !== null) {
+                    $msg .= ' (dengan foto kondisi sesudah dipinjam)';
+                }
+                flash('success', $msg);
+            } catch (Throwable $ex) {
+                $pdo->rollBack();
+                flash('error', 'Gagal mencatat pengembalian perangkat');
+            }
         } elseif ($u['role'] === 'admin') {
             if ($act === 'approve' && $loan['status'] === 'menunggu') {
                 $dst = $pdo->prepare('SELECT available_stock FROM devices WHERE id = ?');
@@ -50,39 +83,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("UPDATE loans SET status = 'ditolak', admin_note = ? WHERE id = ?")->execute([$note !== '' ? $note : 'Pengajuan tidak disetujui Admin TI', $id]);
                 sync_loan_to_gsheet($id, 'upsert');
                 flash('success', "Peminjaman {$loan['loan_code']} ditolak");
-            } elseif ($act === 'return' && $loan['status'] === 'disetujui') {
-                $photoAfter = null;
-                try {
-                    $photoAfter = save_condition_photo($_FILES['photo_after'] ?? null, 'sesudah');
-                } catch (Throwable $ex) {
-                    flash('error', $ex->getMessage());
-                    redirect($returnTo);
-                }
-                $pdo->beginTransaction();
-                try {
-                    $pdo->prepare('UPDATE devices SET available_stock = LEAST(total_stock, available_stock + ?) WHERE id = ?')->execute([$loan['qty'], $loan['device_id']]);
-                    if ($photoAfter !== null) {
-                        if (!empty($loan['photo_after'])) {
-                            $oldPath = __DIR__ . DIRECTORY_SEPARATOR . ltrim(str_replace('/', DIRECTORY_SEPARATOR, (string)$loan['photo_after']), DIRECTORY_SEPARATOR);
-                            if (is_file($oldPath)) {
-                                @unlink($oldPath);
-                            }
-                        }
-                        $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ?, photo_after = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $photoAfter, $id]);
-                    } else {
-                        $pdo->prepare("UPDATE loans SET status = 'dikembalikan', return_date = ?, admin_note = ? WHERE id = ?")->execute([date('Y-m-d'), $note !== '' ? $note : 'Lengkap, kondisi baik', $id]);
-                    }
-                    $pdo->commit();
-                    sync_loan_to_gsheet($id, 'upsert');
-                    $msg = "Pengembalian {$loan['loan_code']} dicatat dan stok dikembalikan";
-                    if ($photoAfter !== null) {
-                        $msg .= ' (dengan foto kondisi sesudah dipinjam)';
-                    }
-                    flash('success', $msg);
-                } catch (Throwable $ex) {
-                    $pdo->rollBack();
-                    flash('error', 'Gagal mencatat pengembalian perangkat');
-                }
             }
         }
         if ($act === 'upload_photo' && ($u['role'] === 'admin' || (int)$loan['user_id'] === (int)$u['id'])) {
@@ -317,7 +317,7 @@ render_page_head(
                       <button name="action" value="approve" class="btn-primary btn-sm">Setujui</button>
                       <button name="action" value="reject" class="btn-danger btn-sm">Tolak</button>
                     </form>
-                  <?php elseif ($u['role'] === 'admin' && $r['status'] === 'disetujui'): ?>
+                  <?php elseif ($r['status'] === 'disetujui' && ($u['role'] === 'admin' || (int)$r['user_id'] === (int)$u['id'])): ?>
                     <button type="button" class="btn-primary btn-sm" onclick='openReturnModal(<?= $retPayload ?>)'>Kembali</button>
                   <?php elseif ($u['role'] !== 'admin' && $r['status'] === 'menunggu'): ?>
                     <form method="post" action="peminjaman.php" style="display:inline-flex;" onsubmit="return confirm('Batalkan pengajuan <?= e($r['loan_code']) ?>?');">
@@ -339,7 +339,6 @@ render_page_head(
   </div>
 </section>
 
-<?php if ($u['role'] === 'admin'): ?>
 <div class="modal-backdrop" id="returnModal" aria-hidden="true">
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="returnModalTitle">
     <div class="modal-head">
@@ -385,7 +384,6 @@ render_page_head(
     </form>
   </div>
 </div>
-<?php endif; ?>
 
 <div class="modal-backdrop" id="uploadPhotoModal" aria-hidden="true">
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="uploadPhotoTitle">

@@ -364,7 +364,7 @@ render_page_head(
                       <button name="action" value="approve" class="btn-primary btn-sm">Setujui</button>
                       <button name="action" value="reject" class="btn-danger btn-sm">Tolak</button>
                     </form>
-                  <?php elseif ($u['role'] === 'admin' && $row['status'] === 'disetujui'): ?>
+                  <?php elseif ($row['status'] === 'disetujui' && ($u['role'] === 'admin' || (int)$row['user_id'] === (int)$u['id'])): ?>
                     <form method="post" action="peminjaman.php" style="display:inline-flex;">
                       <?= csrf_field() ?>
                       <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
