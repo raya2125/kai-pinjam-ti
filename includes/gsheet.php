@@ -26,45 +26,34 @@ function gsheet_config(): array
     return $cfg;
 }
 
-function gsheet_send(array $payload): void
+function gsheet_queue_push(array $payload): void
 {
     $cfg = gsheet_config();
-    $url = $cfg['webhook'];
-    if ($url === '' || strpos($url, 'https://') !== 0) {
+    if ($cfg['webhook'] === '' || strpos($cfg['webhook'], 'https://') !== 0) {
         return;
     }
+    if (!isset($_SESSION['gsheet_queue']) || !is_array($_SESSION['gsheet_queue'])) {
+        $_SESSION['gsheet_queue'] = [];
+    }
+    $_SESSION['gsheet_queue'][] = $payload;
+}
 
-    $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
-    if ($body === false) {
-        return;
+function gsheet_flush_script(): string
+{
+    $cfg = gsheet_config();
+    if ($cfg['webhook'] === '' || empty($_SESSION['gsheet_queue']) || !is_array($_SESSION['gsheet_queue'])) {
+        return '';
+    }
+    $items = $_SESSION['gsheet_queue'];
+    $_SESSION['gsheet_queue'] = [];
+
+    $urlJson = json_encode($cfg['webhook'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $itemsJson = json_encode(array_values($items), JSON_UNESCAPED_UNICODE);
+    if ($urlJson === false || $itemsJson === false) {
+        return '';
     }
 
-    if (function_exists('curl_init')) {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $body,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_TIMEOUT => 4,
-            CURLOPT_CONNECTTIMEOUT => 3,
-        ]);
-        @curl_exec($ch);
-        curl_close($ch);
-        return;
-    }
-
-    $ctx = stream_context_create([
-        'http' => [
-            'method' => 'POST',
-            'header' => "Content-Type: application/json\r\n",
-            'content' => $body,
-            'timeout' => 4,
-            'ignore_errors' => true,
-        ],
-    ]);
-    @file_get_contents($url, false, $ctx);
+    return '<script>(function(){var u=' . $urlJson . ',q=' . $itemsJson . ';q.forEach(function(p){fetch(u,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p)}).catch(function(){});});})();</script>';
 }
 
 function sync_loan_to_gsheet(int $loanId, string $action = 'upsert', ?string $loanCodeFallback = null): void
@@ -76,7 +65,7 @@ function sync_loan_to_gsheet(int $loanId, string $action = 'upsert', ?string $lo
 
     if ($action === 'delete') {
         if ($loanCodeFallback !== null && $loanCodeFallback !== '') {
-            gsheet_send([
+            gsheet_queue_push([
                 'action' => 'delete',
                 'loan_code' => $loanCodeFallback,
             ]);
@@ -114,7 +103,7 @@ function sync_loan_to_gsheet(int $loanId, string $action = 'upsert', ?string $lo
         $noteParts[] = 'Catatan: ' . (string)$r['admin_note'];
     }
 
-    gsheet_send([
+    gsheet_queue_push([
         'action' => 'upsert',
         'loan_code' => (string)$r['loan_code'],
         'borrower' => (string)$r['borrower'] . ' (' . (string)$r['unit_kerja'] . ')',

@@ -298,6 +298,12 @@ function render_foot(): void
 
   <script src="assets/js/live-bg.js?v=7"></script>
   <script src="assets/js/app.js?v=7"></script>
+  <?php
+    if (is_file(__DIR__ . '/gsheet.php')) {
+        require_once __DIR__ . '/gsheet.php';
+        echo gsheet_flush_script();
+    }
+  ?>
 </body>
 </html>
 <?php
