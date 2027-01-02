@@ -318,7 +318,7 @@ render_page_head(
                       <button name="action" value="reject" class="btn-danger btn-sm">Tolak</button>
                     </form>
                   <?php elseif ($r['status'] === 'disetujui' && ($u['role'] === 'admin' || (int)$r['user_id'] === (int)$u['id'])): ?>
-                    <button type="button" class="btn-primary btn-sm" onclick='openReturnModal(<?= $retPayload ?>)'>Kembali</button>
+                    <button type="button" class="btn-primary btn-sm" onclick='openReturnModal(<?= $retPayload ?>)'>Mengembalikan</button>
                   <?php elseif ($u['role'] !== 'admin' && $r['status'] === 'menunggu'): ?>
                     <form method="post" action="peminjaman.php" style="display:inline-flex;" onsubmit="return confirm('Batalkan pengajuan <?= e($r['loan_code']) ?>?');">
                       <?= csrf_field() ?>

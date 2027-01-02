@@ -369,7 +369,7 @@ render_page_head(
                       <?= csrf_field() ?>
                       <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
                       <input type="hidden" name="return_to" value="dashboard.php">
-                      <button name="action" value="return" class="btn-primary btn-sm">Kembali</button>
+                      <button name="action" value="return" class="btn-primary btn-sm">Mengembalikan</button>
                     </form>
                   <?php elseif ($u['role'] !== 'admin' && $row['status'] === 'menunggu'): ?>
                     <form method="post" action="peminjaman.php" style="display:inline-flex;" onsubmit="return confirm('Batalkan pengajuan <?= e($row['loan_code']) ?>?');">
