@@ -114,9 +114,9 @@ $colCount = $u['role'] === 'admin' ? 8 : 7;
 $showActionStrip = ($u['role'] === 'admin' && ($lMenunggu > 0 || $lTerlambat > 0))
     || ($u['role'] !== 'admin' && $lTerlambat > 0);
 
-render_head('Ikhtisar', 'dashboard');
+render_head('Dashboard', 'dashboard');
 render_page_head(
-    'Ikhtisar peminjaman',
+    'Dashboard peminjaman',
     'Ringkasan stok perangkat TI dan peminjaman berjalan di wilayah Divre III Palembang',
     $periodLabel,
     '<a href="katalog.php" class="btn-secondary">Lihat katalog</a>' .

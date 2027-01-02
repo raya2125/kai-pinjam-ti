@@ -33,7 +33,7 @@ function render_head(string $title, string $active, string $searchQ = ''): void
     }
 
     $nav = [
-        ['key' => 'dashboard', 'label' => 'Ikhtisar', 'href' => 'dashboard.php', 'icon' => 'home', 'count' => ''],
+        ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'home', 'count' => ''],
         ['key' => 'katalog', 'label' => 'Katalog perangkat', 'href' => 'katalog.php', 'icon' => 'grid', 'count' => (string)$devCount],
         ['key' => 'ajukan', 'label' => 'Ajukan pinjam', 'href' => 'ajukan.php', 'icon' => 'plus-circle', 'count' => ''],
         ['key' => 'peminjaman', 'label' => 'Data peminjaman', 'href' => 'peminjaman.php', 'icon' => 'clipboard', 'count' => $pendingCount > 0 ? (string)$pendingCount : ''],
@@ -204,10 +204,10 @@ function render_foot(): void
       <div class="cmd-list" id="cmdPaletteList" role="listbox">
         <div class="cmd-group" data-cmd-group>
           <div class="cmd-group-label">Navigasi</div>
-          <a class="cmd-item" role="option" href="dashboard.php" data-cmd-item data-cmd-search="ikhtisar dashboard ringkasan utama">
+          <a class="cmd-item" role="option" href="dashboard.php" data-cmd-item data-cmd-search="dashboard ringkasan utama">
             <span class="cmd-item-ico"><?= ui_icon('home', 'ico') ?></span>
             <span class="cmd-item-main">
-              <span class="cmd-item-title">Ikhtisar</span>
+              <span class="cmd-item-title">Dashboard</span>
               <span class="cmd-item-meta">Ringkasan stok dan status peminjaman</span>
             </span>
             <span class="cmd-item-right mono">Halaman</span>
